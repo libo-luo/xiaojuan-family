@@ -70,22 +70,76 @@ async function authorize(pass){
 function profile(){
  return {mode:vault.mode,member:!!vault.member,available:true,memberName:'gpt-6.2-sol',custom:vault.custom?{base:vault.custom.base,model:vault.custom.model}:null,free:'轻量批改 · 本机',freeReady:true,failures:vault.failures||0,remaining:Math.max(0,Math.ceil(((vault.until||0)-Date.now())/1000))}
 }
+
+async function withTimeout(url,options,ms){
+ const controller=typeof AbortController==='function'?new AbortController():null
+ let timer
+ try{
+  const deadline=new Promise((_,reject)=>{
+   timer=setTimeout(()=>{reject(Object.assign(Error('连接超时'),{name:'TimeoutError'}));controller?.abort()},ms)
+  })
+  const request=fetch(url,controller?{...options,signal:controller.signal}:options)
+  return await Promise.race([request,deadline])
+ }finally{clearTimeout(timer)}
+}
 async function cloud(op,data){
  let res
  try{
-  res=await fetch(gateway+op,{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Family':family,'X-Member':vault.member||''},body:JSON.stringify(data),signal:AbortSignal.timeout(['state','member'].includes(op)?14000:235000)})
- }catch{throw Error('当前网络无法连接高级模型服务。')}
- const value=await res.json().catch(()=>({error:'当前网络无法访问高级模型。'}))
- if(!res.ok||value.error)throw Error(value.error||'未收到有效回复。')
+  res=await withTimeout(gateway+op,{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Family':family,'X-Member':vault.member||''},body:JSON.stringify(data)},['state','member'].includes(op)?14000:235000)
+ }catch(e){
+  const why=navigator.onLine===false?'设备处于离线状态。':e.name==='TimeoutError'?'连接超时。':'当前网络无法连接会员服务。'
+  throw Error(why+(op==='member'?'未收到验证结果，请先检查连接。':op==='state'?'请换用手机浏览器或其他网络再次检查。':'请稍后再试。'))
+ }
+ const value=await res.json().catch(()=>null)
+ if(!value||typeof value!=='object')throw Error('会员服务没有返回有效数据，请检查网络。')
+ if(!res.ok||value.error)throw Error(value.error||'会员服务暂时不可用。')
+ if(['state','member'].includes(op)&&(!Number.isInteger(value.remaining)||!Number.isInteger(value.failures)||typeof value.ok!=='boolean'&&op==='member'||value.ok&&op==='member'&&!value.token))throw Error('会员验证响应异常，请重新检查连接。')
  return value
 }
-async function refreshLock(){
- if(vault.member||!vault.failures)return
+let checking=false
+function netMessage(t,ok=false){
+ const el=$('net-info')
+ if(!el)return
+ el.textContent=t;el.className=ok?'note':'tip'
+}
+async function connectionCheck(code=''){
+ if(checking)return
+ checking=true
+ const check=$('check-network'),input=$('sq-code')
+ const samePage=()=>check&&check===$('check-network')
+ if(check)check.disabled=true
+ if(input)input.readOnly=true
+ tick()
+ netMessage('正在检查连接…')
+ let sent=false
  try{
   const result=await cloud('state',{})
-  if(!result.failures&&!vault.failures)return;vault.failures=result.failures;vault.until=Date.now()+result.remaining*1000;await persistConfig()
-  setConfig(profile());tick()
- }catch{}
+  if(!samePage())return
+  vault.failures=result.failures;vault.until=result.remaining?Date.now()+result.remaining*1000:0
+  await persistConfig();setConfig(profile());tick()
+  if(!samePage())return
+  if(!code||result.remaining){
+   netMessage('会员验证服务连接正常。'+(result.remaining?'请等待锁定结束。':'未提交会员码。'),true)
+   return
+  }
+  sent=true;netMessage('连接正常，正在验证…',true)
+  const response=await api('member',{code})
+  setConfig(response)
+  if(!samePage())return
+  render()
+  if(response.ok)notify('会员模型已设为默认')
+ }catch(e){
+  if(samePage())netMessage(e.message+(sent?'':' 本次未提交会员码，不计入错误次数。'))
+ }finally{
+  checking=false
+  if(check)check.disabled=false
+  if(input)input.readOnly=false
+  tick()
+ }
+}
+function refreshLock(){
+ // A saved lock counts down locally. Check the server again before submitting a code.
+ if(vault.until&&vault.until<=Date.now()){vault.failures=0;vault.until=0;setConfig(profile())}
 }
 async function free(op,body){
  const box=$('modal').querySelector('p')
@@ -103,7 +157,7 @@ async function direct(op,data,custom){
  if(!target.pathname.endsWith('/chat/completions'))target.pathname+='/chat/completions'
  const run=async(prompt,image,max_tokens)=>{
   const content=image?[{type:'image_url',image_url:{url:image}},{type:'text',text:prompt}]:prompt
-  const response=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+custom.key},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(170000),body:JSON.stringify({model:custom.model,messages:[{role:'system',content:system},{role:'user',content}],max_tokens,stream:false})})
+  const response=await withTimeout(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+custom.key},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify({model:custom.model,messages:[{role:'system',content:system},{role:'user',content}],max_tokens,stream:false})},170000)
   if(!response.ok)throw Error(({401:'密钥无效。',402:'模型账户余额不足。',429:'模型限流或额度不足。'})[response.status]||'模型调用未成功，请检查接口。')
   return (await response.json()).choices?.[0]?.message?.content
  }
@@ -360,8 +414,9 @@ function settings(){
  const active=panel('<div class="row"><h3>当前使用</h3><span class="chip">'+model()+'</span></div><p>'+safe(detailModel())+'</p>'+
  (config.mode!=='free'?alt('use:free','切回免费模型'):'<div class="tip">'+(config.freeReady?'支持基础口算和部分语文、英语客观题。首次识别会自动加载约 13 MB。会员或自定义模型无需下载，支持主观题、追问和整卷分析。':'免费模型尚未就绪，请检查在线服务设置。')+'</div>'))
  const switcher='<div class="subjs mode">'+btn('tab:member','会员码',modeTab==='member'?'on':'')+btn('tab:custom','手动配置',modeTab==='custom'?'on':'')+'</div>'
- const member=config.member?panel('<h3>会员模型已就绪</h3><span>模型　'+safe(config.memberName)+'</span><p class="quiet">会员密钥由服务端保管。仅在切换到会员模型后才会使用你的额度。</p>'+(config.mode!=='member'?main('use:member','设为默认模型'):'')):
- panel('<h3>输入会员码</h3><p class="quiet">验证后自动启用预设模型，调用可能按量计费。</p><form id="sq-form" autocomplete="off"><input id="sq-code" aria-label="输入会员码" placeholder="请输入会员码" type="password" autocomplete="off" inputmode="numeric" class="field digits"><div class="codeMsg c1" role="status" id="lock"></div><button type="submit" id="verify" class="mainbtn full">验证并启用</button></form><span class="quiet">连续输错 3 次，暂停尝试 10 分钟。仍可手动配置模型。</span>')
+ const checkNetwork='<div class="row"><button id="check-network" type="button" data-go="check-network" class="textbtn">'+icon('refresh-cw',16)+'检查连接</button><span class="quiet">无需输入会员码</span></div><div id="net-info" class="tip" role="status" aria-live="polite"></div>'
+ const member=config.member?panel('<h3>会员模型已就绪</h3><span>模型　'+safe(config.memberName)+'</span><p class="quiet">会员密钥由服务端保管。仅在切换到会员模型后才会使用你的额度。</p>'+(config.mode!=='member'?main('use:member','设为默认模型'):'')+checkNetwork):
+ panel('<h3>输入会员码</h3><p class="quiet">验证后自动启用预设模型，调用可能按量计费。</p><form id="sq-form" autocomplete="off"><input id="sq-code" aria-label="输入会员码" placeholder="请输入会员码" type="password" autocomplete="off" inputmode="numeric" class="field digits"><div class="codeMsg c1" role="status" id="lock"></div><button type="submit" id="verify" class="mainbtn full">验证并启用</button></form><span class="quiet">连续输错 3 次，暂停尝试 10 分钟。仍可手动配置模型。</span>'+checkNetwork)
  const custom=panel((config.custom?'<h3>已保存 '+safe(config.custom.model)+'</h3>'+(config.mode!=='custom'?main('use:custom','设为默认模型'):'')+small('forget','移除已存配置'):'')+
  field('base','Base URL',config.custom?.base,'https://…/v1')+field('key','API Key','','请输入密钥','password')+field('model','模型名称',config.custom?.model,'支持图片的模型')+
  '<span class="quiet">密钥加密保存在本机。仅填写你信任的兼容 Chat Completions 的 HTTPS 接口。测试仅发送随机数字图片，可能产生服务商费用。通过后自动设为默认。</span>'+main('setup','测试并设为默认','shield-check'))
@@ -372,7 +427,8 @@ function tick(){
  const label=$('lock');if(!label)return
  const left=Math.max(0,Math.ceil((lock-Date.now())/1000))
  if(lock&&!left){lock=0;config.failures=0}
- $('verify').disabled=$('sq-code').disabled=left>0
+ $('sq-code').disabled=left>0
+ $('verify').disabled=checking||left>0
  label.textContent=left?'已锁定，'+Math.floor(left/60)+' 分 '+String(left%60).padStart(2,'0')+' 秒后可重试':config.failures?'会员码有误，还可尝试 '+(3-config.failures)+' 次。':''
 }
 function setConfig(c){config=c;lock=config.remaining?Date.now()+config.remaining*1000:0}
@@ -420,10 +476,11 @@ async function act(action){
  case 'returnModel':{let prev=returnModel;returnModel='';return go(prev)}
  case 'settings':returnModel='';setConfig(await api('state'));refreshLock();modeTab=config.mode==='custom'?'custom':'member';return go('settings')
  case 'tab':modeTab=arg;return render()
+ case 'check-network':return connectionCheck()
  case 'verify':{
   const code=$('sq-code').value.trim();if(!code)return notify('请输入会员码')
-  $('verify').disabled=true
-  try{setConfig(await api('member',{code}));render();if(config.ok)notify('会员模型已设为默认')}finally{tick()}return
+  if(lock>Date.now())return tick()
+  return connectionCheck(code)
  }
  case 'setup':return setup()
  case 'use':setConfig(await api('switch',{mode:arg}));render();return notify('已切换到'+model())
