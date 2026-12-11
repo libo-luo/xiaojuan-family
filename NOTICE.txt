@@ -1,8 +1,9 @@
-小卷批改 · 浏览器端组件
-Qwen3.5-0.8B by Qwen. ONNX version by ONNX Community. Apache License 2.0.
-https://huggingface.co/onnx-community/Qwen3.5-0.8B-ONNX-OPT/tree/9a4c21d8f724176b0a7edaaed36303044451886e
-The original ONNX q4 files were split into transfer parts. Their concatenated SHA-256 digests are listed in model/manifest.json.
-Transformers.js 4.3.2 by Hugging Face and contributors, Apache-2.0. See vendor/LICENSE-Apache-2.0.
-ONNX Runtime Web, Microsoft Corporation. See vendor/ONNX-LICENSE.
+小卷批改 · 浏览器组件
+PaddleOCR.js 0.4.2, PP-OCRv6_tiny_det and PP-OCRv6_tiny_rec (PaddlePaddle Authors, Apache-2.0).
+The application bundles the browser WASM OCR backend and uses official inference archives.
+https://github.com/PaddlePaddle/PaddleOCR
+OpenCV.js (Apache-2.0). See vendor/LICENSE-Apache-2.0.
+ONNX Runtime Web 1.24.3 (Microsoft, MIT). See vendor/ONNX-LICENSE.
+Clipper 6.4.2 by Angus Johnson and contributors (Boost 1.0). See vendor/Clipper-LICENSE.
+js-yaml (MIT). See vendor/YAML-LICENSE.
 Lucide icons. See Lucide-LICENSE.
-The browser build omits the unused Mistral3 conditional-generation registry mapping.
