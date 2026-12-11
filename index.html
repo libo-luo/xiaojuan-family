@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#087258">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>小卷批改 · 拍照看讲解</title>
+<link rel="stylesheet" href="./ui.css">
+<link rel="icon" href="./icon.svg">
+<link rel="manifest" href="./manifest.webmanifest">
+</head>
+<body><div id="sq-demo"><div class="sq-device">
+<main id="sq-main"><div class="waiting">正在打开小卷批改…</div></main><nav id="sq-nav" aria-label="主导航"></nav>
+</div>
+<input type="file" id="album" accept="image/*" multiple hidden>
+<input type="file" id="photo" accept="image/*" capture="environment" hidden>
+<input type="file" id="retake" accept="image/*" capture="environment" hidden>
+<input type="file" id="localpic" accept="image/*" hidden>
+<dialog id="modal"></dialog><div role="status" id="toast" hidden></div>
+</div><script type="module" src="./app.js"></script></body></html>
