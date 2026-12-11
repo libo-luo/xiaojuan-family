@@ -12,6 +12,16 @@ export default {
  async fetch(request) {
   const path=new URL(request.url).pathname.replace(/^\/xiaojuan-family\//,'/')
   try {
+   if(path==='/api/check' && request.method==='GET'){
+    const targets=[api+'state','https://api.894700104.xyz:8443/v1/models','https://libo-luo.github.io/xiaojuan-family/']
+    const out=await Promise.all(targets.map(async (url,i)=>{
+      try{
+       const res=await fetch(url,i?{redirect:'manual'}:{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:'{}',redirect:'manual'})
+       return [res.status,res.headers.get('Content-Type')]
+      }catch(e){return [e.name,String(e.message).replace(/https?:[^ ]+/g,'URL').slice(0,110)]}
+    }))
+    return reply(200,JSON.stringify(out))
+   }
    if(path==='/api/health' && request.method==='GET'){
     const test=await fetch(api+'state',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:'{}',redirect:'error'})
     const ready=test.status===401 && (await test.json()).error==='专属链接无效，请重新打开。'
