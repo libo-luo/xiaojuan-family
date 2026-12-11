@@ -1,0 +1,1 @@
+CREATE TABLE request_ids (nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL);
