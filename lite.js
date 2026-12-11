@@ -1,13 +1,24 @@
 
 /* Tiny in-browser OCR, with conservative checks for self-contained exercises. */
 let promise
+async function compact(base,name,type){
+ const res=await fetch(base+name+'.bin',{signal:AbortSignal.timeout(95000)})
+ if(!res.ok)throw Error('资源未找到')
+ const content=res.body.pipeThrough(new DecompressionStream('gzip'))
+ return URL.createObjectURL(await new Response(content,{headers:{'Content-Type':type}}).blob())
+}
+async function resources(base){
+ if(typeof DecompressionStream==='undefined')return {js:base+'ocr.js',det:base+'det.tar',rec:base+'rec.tar',paths:base}
+ const [js,wasm,det,rec]=await Promise.all([compact(base,'ocr.js','text/javascript'),compact(base,'ort-wasm-simd-threaded.wasm','application/wasm'),compact(base,'det.tar','application/octet-stream'),compact(base,'rec.tar','application/octet-stream')])
+ return {js,det,rec,paths:{mjs:base+'ort-wasm-simd-threaded.mjs',wasm}}
+}
 async function recognize(image){
  const base=new URL('./vendor/',import.meta.url).href
- if(!promise)promise=import('./vendor/ocr.js').then(({PaddleOCR})=>PaddleOCR.create({
+ if(!promise)promise=resources(base).then(async({js,det,rec,paths})=>{const {PaddleOCR}=await import(js);return PaddleOCR.create({
   textDetectionModelName:'PP-OCRv6_tiny_det',textRecognitionModelName:'PP-OCRv6_tiny_rec',
-  textDetectionModelAsset:{url:base+'det.tar'},textRecognitionModelAsset:{url:base+'rec.tar'},
-  ortOptions:{backend:'wasm',numThreads:1,wasmPaths:base}
- })).catch(()=>{promise=null;throw Error('未能加载识字组件，请检查网络或使用在线模型。')})
+  textDetectionModelAsset:{url:det},textRecognitionModelAsset:{url:rec},
+  ortOptions:{backend:'wasm',numThreads:1,wasmPaths:paths}
+ })}).catch((e)=>{promise=null;throw Error('未能加载识字组件，请检查网络或使用在线模型。')})
  const ocr=await promise
  const [v]=await ocr.predict(await (await fetch(image)).blob(),{textDetLimitSideLen:1664,textDetLimitType:'max',textRecScoreThresh:.25})
  const {width,height}=v.image
@@ -80,7 +91,7 @@ function extract(lines,subject){
    const match=t.match(/^([A-Za-z]+|[\u4e00-\u9fa5]+)\s*[:：=（(_\- ]+\s*([A-Za-z]+|[\u4e00-\u9fa5]+)[)）.。]?$/)
    if(match){q=match[1];student=match[2]}else if(num)q=t
   }
-  if(!q)continue
+  if(!q||/^[0-9.、。\s()（）]+$/.test(q))continue
   if(!student&&reference(subject,q)){
    const near=lines.find((it,j)=>j!==i&&it.box[0]>=box[2]-3&&it.box[0]-box[2]<140&&Math.abs(it.box[1]+it.box[3]-box[1]-box[3])<Math.max(20,box[3]-box[1])&&/^[\u4e00-\u9fa5A-Za-z\d.-]+$/.test(it.text))
    if(near){student=near.text;score=Math.min(score,near.score);box=[box[0],Math.min(box[1],near.box[1]),near.box[2],Math.max(box[3],near.box[3])]}

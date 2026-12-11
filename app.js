@@ -89,7 +89,7 @@ async function refreshLock(){
 }
 async function free(op,body){
  const box=$('modal').querySelector('p')
- if(box)box.textContent=op==='grade'||op==='recapture'?'首次识别自动加载约 29 MB，试卷留在本机。':'正在检查本题…'
+ if(box)box.textContent=op==='grade'||op==='recapture'?'首次识别自动加载约 13 MB，试卷留在本机。':'正在检查本题…'
  const lite=await import('./lite.js')
  return lite.run(op,body)
 }
@@ -219,7 +219,7 @@ function preview(){
  return page('确认试卷','home','<div class="row"><h3>'+grades[g]+' · '+names[subject]+'</h3>'+small('more','添加照片','plus')+'</div>'+pager(pics.length)+
  '<img class="preview" alt="第 '+(p+1)+' 页预览" src="'+pics[p].image+'"><div class="row">'+small('left','左转','rotate-ccw')+small('right','右转','rotate-cw')+small('split','双页拆分','columns-2')+small('remove','移除','trash-2')+'</div>'+
  '<p class="quiet">请把文字转正。左右两页拍在一起时，点“双页拆分”可分别识别。</p>'+main('grade','开始批改 · '+pics.length+' 页','scan-line')+small('chooseModel','当前使用'+model()+'，点此更换','settings')+
- note(safe(detailModel())+' · '+(config.mode==='free'&&config.free.endsWith('本机')?'适合基础口算和部分词汇、古诗填空。首次自动加载约 29 MB。手写整卷建议用在线模型。':'照片将发送至所选模型服务，请先遮住姓名等个人信息。')+' 批改记录保存在本机浏览器。'))
+ note(safe(detailModel())+' · '+(config.mode==='free'&&config.free.endsWith('本机')?'适合基础口算和部分词汇、古诗填空。首次自动加载约 13 MB。手写整卷建议用在线模型。':'照片将发送至所选模型服务，请先遮住姓名等个人信息。')+' 批改记录保存在本机浏览器。'))
 }
 async function grade(){
  const context={grade:g+1,subject:names[subject]}
@@ -358,7 +358,7 @@ function saved(){
 }
 function settings(){
  const active=panel('<div class="row"><h3>当前使用</h3><span class="chip">'+model()+'</span></div><p>'+safe(detailModel())+'</p>'+
- (config.mode!=='free'?alt('use:free','切回免费模型'):'<div class="tip">'+(config.freeReady?'支持基础口算和部分语文、英语客观题。首次识别会自动加载约 29 MB。会员或自定义模型无需下载，支持主观题、追问和整卷分析。':'免费模型尚未就绪，请检查在线服务设置。')+'</div>'))
+ (config.mode!=='free'?alt('use:free','切回免费模型'):'<div class="tip">'+(config.freeReady?'支持基础口算和部分语文、英语客观题。首次识别会自动加载约 13 MB。会员或自定义模型无需下载，支持主观题、追问和整卷分析。':'免费模型尚未就绪，请检查在线服务设置。')+'</div>'))
  const switcher='<div class="subjs mode">'+btn('tab:member','会员码',modeTab==='member'?'on':'')+btn('tab:custom','手动配置',modeTab==='custom'?'on':'')+'</div>'
  const member=config.member?panel('<h3>会员模型已就绪</h3><span>模型　'+safe(config.memberName)+'</span><p class="quiet">会员密钥由服务端保管。仅在切换到会员模型后才会使用你的额度。</p>'+(config.mode!=='member'?main('use:member','设为默认模型'):'')):
  panel('<h3>输入会员码</h3><p class="quiet">验证后自动启用预设模型，调用可能按量计费。</p><form id="sq-form" autocomplete="off"><input id="sq-code" aria-label="输入会员码" placeholder="请输入会员码" type="password" autocomplete="off" inputmode="numeric" class="field digits"><div class="codeMsg c1" role="status" id="lock"></div><button type="submit" id="verify" class="mainbtn full">验证并启用</button></form><span class="quiet">连续输错 3 次，暂停尝试 10 分钟。仍可手动配置模型。</span>')
