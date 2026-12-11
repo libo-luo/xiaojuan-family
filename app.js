@@ -42,7 +42,8 @@ function ask(title,text,ok='确定',cancel='取消'){
  return new Promise(resolve=>dlg.onclose=()=>resolve(dlg.returnValue==='yes'))
 }
 
-const gateway='https://xiaojuan-home-7m29.libo66618.chatgpt.site/api/'
+const endpoints=['https://libo-luo.w7s.io','https://libo-luo.w7s.cloud'].map(host=>host+'/xiaojuan-family/api/sealed')
+let preferred=0
 const familyHash='d72d9d8a6265ab741987bb6d4b7f213b94b59f93a6b22907df4974a3e275d1d9'
 let returnModel='',family='',vault
 const encoder=new TextEncoder()
@@ -83,17 +84,39 @@ async function withTimeout(url,options,ms){
  }finally{clearTimeout(timer)}
 }
 async function cloud(op,data){
- let res
+ const {envelope}=await import('./sealed.js?v=1.2')
+ const {body,read}=await envelope(family,vault.member||'',op,data)
+ const check=op==='state',verify=op==='member'
+ const timeout=check?9000:verify?18000:235000
+ const send=async index=>{
+  const response=await withTimeout(endpoints[index],{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/octet-stream'},body},timeout)
+  if(!response.ok)throw Error('HTTP '+response.status)
+  const {status,value}=await read(await response.arrayBuffer())
+  if(!Number.isInteger(status)||!value||typeof value!=='object')throw Error('invalid')
+  return {status,value,index}
+ }
+ // Both hosts share a database. Reuse the original packet on a network failure.
+ // Only read-only connectivity checks run in parallel.
+ let result
  try{
-  res=await withTimeout(gateway+op,{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Family':family,'X-Member':vault.member||''},body:JSON.stringify(data)},['state','member'].includes(op)?14000:235000)
+  if(check){
+   result=await Promise.any(endpoints.map((_,index)=>send(index)))
+  }else{
+   const first=preferred
+   try{result=await send(first)}
+   catch(e){
+    if(e.name==='TimeoutError'||navigator.onLine===false)throw e
+    result=await send(1-first)
+   }
+  }
  }catch(e){
   const why=navigator.onLine===false?'设备处于离线状态。':e.name==='TimeoutError'?'连接超时。':'当前网络无法连接会员服务。'
-  throw Error(why+(op==='member'?'未收到验证结果，请先检查连接。':op==='state'?'请换用手机浏览器或其他网络再次检查。':'请稍后再试。'))
+  throw Error(why+(verify?'未收到验证结果，请先检查连接。':check?'请稍后再次检查。':'请稍后再试。'))
  }
- const value=await res.json().catch(()=>null)
- if(!value||typeof value!=='object')throw Error('会员服务没有返回有效数据，请检查网络。')
- if(!res.ok||value.error)throw Error(value.error||'会员服务暂时不可用。')
- if(['state','member'].includes(op)&&(!Number.isInteger(value.remaining)||!Number.isInteger(value.failures)||typeof value.ok!=='boolean'&&op==='member'||value.ok&&op==='member'&&!value.token))throw Error('会员验证响应异常，请重新检查连接。')
+ preferred=result.index
+ const {status,value}=result
+ if(status!==200||value.error)throw Error(value.error||'会员服务暂时不可用。')
+ if((check||verify)&&(!Number.isInteger(value.remaining)||!Number.isInteger(value.failures)||verify&&(typeof value.ok!=='boolean'||value.ok&&!value.token)))throw Error('会员验证响应异常，请重新检查连接。')
  return value
 }
 let checking=false
@@ -441,7 +464,7 @@ async function setup(){
  try{setConfig(await api('setup',{key,base,model,check,probe:c.toDataURL()}));render();notify('已设为默认模型')}finally{idle()}
 }
 function tips(){
- return page('使用与隐私',oldView||'home',panel('<h3>一张试卷怎么拍？</h3><p>把试卷铺平，避开阴影，四个角都拍进去。先转正，再拆分左右两页。题目密集时可以分段拍，按顺序加到同一份试卷。</p><h3>发现看错的字怎么办？</h3><p>点原卷批注，选择“修正识别”或“局部重拍”。漏掉的题可在结果页底部补录。AI 可能误读或判错，尤其是手写作文、图形和涂改题，请对照原卷确认。</p><h3>如何巩固？</h3><p>打开错题本，按学科看薄弱点，生成练习卷。点开单题可继续追问或举一反三。</p><h3>照片和记录在哪里？</h3><p>免费模式在本机识别和核对基础题，暂不支持的题会标记为待确认。会员和自定义模型会接收对应的照片和问题，转发服务不保存卷面和问答。使用外部模型时，请先遮住姓名和学校，服务商可能按其政策保留内容。本机浏览器保存原卷、批改和练习，清理网站数据或切换访问地址会影响查看。</p><p>请保管好家庭专属链接，避免转发给他人。外部模型用量以服务商账单为准。</p>'))
+ return page('使用与隐私',oldView||'home',panel('<h3>一张试卷怎么拍？</h3><p>把试卷铺平，避开阴影，四个角都拍进去。先转正，再拆分左右两页。题目密集时可以分段拍，按顺序加到同一份试卷。</p><h3>发现看错的字怎么办？</h3><p>点原卷批注，选择“修正识别”或“局部重拍”。漏掉的题可在结果页底部补录。AI 可能误读或判错，尤其是手写作文、图形和涂改题，请对照原卷确认。</p><h3>如何巩固？</h3><p>打开错题本，按学科看薄弱点，生成练习卷。点开单题可继续追问或举一反三。</p><h3>照片和记录在哪里？</h3><p>免费模式在本机识别和核对基础题，暂不支持的题会标记为待确认。会员和自定义模型会接收对应的照片和问题，家庭批改服务运行在 W7S，传输时加密，应用不在服务端保存卷面和问答。使用外部模型时，请先遮住姓名和学校，服务商可能按其政策保留内容。本机浏览器保存原卷、批改和练习，清理网站数据或切换访问地址会影响查看。</p><p>请保管好家庭专属链接，避免转发给他人。外部模型用量以服务商账单为准。</p>'))
 }
 
 
