@@ -1,5 +1,13 @@
 {
   "bindings": {
-    "d1": [{"binding":"DB","migrations":"migrations"}]
-  }
+    "d1": [
+      {
+        "binding": "DB",
+        "migrations": "migrations"
+      }
+    ]
+  },
+  "secrets": [
+    "XJ_SETTINGS"
+  ]
 }
