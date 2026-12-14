@@ -14,7 +14,7 @@ async function inferRemote(cfg,prompt,image,max){
  url.pathname=url.pathname.replace(/\/+$/,'')
  if(!url.pathname.endsWith('/chat/completions'))url.pathname+='/chat/completions'
  const data={model,messages:[{role:'system',content:system},{role:'user',content:image?[{type:'image_url',image_url:{url:image}},{type:'text',text:prompt}]:prompt}],max_tokens:max,stream:false}
- const response=await fetch(url,{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(120000)}).catch(()=>{throw Error('连接模型失败，请检查网络或地址。')})
+ const response=await fetch(url,{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(120000)}).catch(e=>{throw Error(e.name==='TimeoutError'?'模型响应超时，请稍后继续批改。':'暂时无法连接模型，请检查网络或接口地址。')})
  if(!response.ok)throw Error(({401:'模型密钥无效。',402:'模型余额不足。',429:'额度不足或请求频繁。',404:'模型或接口未找到。',403:'模型拒绝了请求。'})[response.status]||'模型接口返回 '+response.status+'。')
  const msg=(await response.json().catch(()=>null))?.choices?.[0]?.message?.content
  if(!msg||typeof msg!=='string')throw Error('模型没有返回完整内容。')
@@ -81,19 +81,15 @@ async function processRequest(op,b,memberToken,env,respond){
   await db.prepare('UPDATE membership SET failures=0,until_ms=0 WHERE until_ms>0 AND until_ms<=?').bind(now).run()
   let ok=false
   if(op==='member'){
-   if(!env.MEMBER_KEY||!env.PASS_HASH||typeof b.code!=='string'||!b.code.trim())return reply({error:'请输入会员码'},400)
+   if(!env.MEMBER_KEY||!env.PASS_HASH||!token)return reply({error:'会员服务配置不完整，请稍后重试。'},503)
+   if(typeof b.code!=='string'||!b.code.trim())return reply({error:'请输入会员码'},400)
    const good=await verify(await digest(env.SEAL+'|'+b.code.trim().slice(0,128)),env.PASS_HASH)
    if(good){
     const result=await db.prepare('UPDATE membership SET failures=0,until_ms=0 WHERE id=1 AND until_ms=0').run()
     ok=!!result.meta.changes
    }else await db.prepare('UPDATE membership SET failures=failures+1,until_ms=CASE WHEN failures>=2 THEN ? ELSE 0 END WHERE id=1 AND until_ms=0').bind(now+600000).run()
   }
-  if(ok){
-   const models=await fetch('https://api.894700104.xyz:8443/v1/models',{redirect:'manual',headers:{Authorization:'Bearer '+env.MEMBER_KEY},signal:AbortSignal.timeout(10000)})
-   if(!models.ok)return reply({error:'会员码正确，模型接口未通过连接检查。请稍后重试。'},502)
-   const list=(await models.json()).data
-   if(!Array.isArray(list)||!list.some(m=>m.id===memberName))return reply({error:'会员码正确，但当前账号无法使用预设模型。'},503)
-  }
+  // This is a local membership decision. A slow model provider must not invalidate a valid login.
   const a=await db.prepare('SELECT failures,until_ms FROM membership WHERE id=1').first()
   return reply({member:ok||member,memberName,ok,token:ok?token:undefined,failures:a.failures,remaining:Math.max(0,Math.ceil((a.until_ms-now)/1000))})
  }
