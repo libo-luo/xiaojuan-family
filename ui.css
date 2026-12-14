@@ -262,3 +262,8 @@ body{margin:0}
  #sq-demo .shortcuts .reviewBad{background:#492d28}
  #sq-demo .shortcuts .reviewMaybe{background:#203750}
 }
+#sq-demo .pick{justify-content:space-between}
+#sq-demo .autoSubject{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:14px}
+#sq-demo .autoSubject .ii{color:var(--sea)}
+#sq-demo .subject-select select{font-weight:500;color:var(--sea)}
+@media(max-width:350px){#sq-demo .autoSubject{font-size:13px;gap:4px}}
