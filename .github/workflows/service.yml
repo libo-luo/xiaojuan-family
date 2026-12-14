@@ -2,7 +2,7 @@ name: Deploy family service
 on:
   push:
     branches: [main]
-    paths: ['learn.js', 'sealed.js', 'service/**', '.github/workflows/service.yml']
+    paths: ['arithmetic.js', 'learn.js', 'sealed.js', 'service/**', '.github/workflows/service.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: service
-      - run: cp learn.js sealed.js service/backend/
+      - run: cp arithmetic.js learn.js sealed.js service/backend/
       - uses: w7s-io/w7s-cloud@417ed57ad0aae81e7bdc210d1e62a7e40da6bc03
         with:
           working-directory: service

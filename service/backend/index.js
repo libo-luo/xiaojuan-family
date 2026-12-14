@@ -3,7 +3,7 @@ import {messageKey,seal,openMessage} from './sealed.js'
 const encoder=new TextEncoder()
 const digest=async x=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(x))),v=>v.toString(16).padStart(2,'0')).join('')
 const verify=async(a,b)=>!!a&&!!b&&(await digest(a))===(await digest(b))
-const memberName='gpt-6.2-sol'
+const memberName='gpt-6.3-astra'
 const origin='https://libo-luo.github.io'
 const allowed=/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[\w./~-]*)?$/i
 async function inferRemote(cfg,prompt,image,max){
@@ -51,7 +51,7 @@ async function sealedRequest(req,env){
  try{message=await openMessage(key,'request',bytes.subarray(16))}catch{return deny()}
  const respond=async(status,value)=>new Response(await seal(key,'response',{status,value}),{headers:{...headers,'Content-Type':'application/octet-stream'}})
  const {op,member,data,time,unlock}=message||{}
- if(!['state','member','grade','recapture','review','correct','practice','worksheet','chat','setup'].includes(op)||!data||typeof data!=='object'||typeof member!=='string'||!/^(?:[a-f0-9]{64})?$/.test(member))return deny()
+ if(!['state','member','read','mark','grade','recapture','review','correct','practice','worksheet','chat','setup'].includes(op)||!data||typeof data!=='object'||typeof member!=='string'||!/^(?:[a-f0-9]{64})?$/.test(member))return deny()
  let settings
  try{
   const configKey=await messageKey(unlock,unbase64(config.salt))
@@ -95,7 +95,7 @@ async function processRequest(op,b,memberToken,env,respond){
    if(!Array.isArray(list)||!list.some(m=>m.id===memberName))return reply({error:'会员码正确，但当前账号无法使用预设模型。'},503)
   }
   const a=await db.prepare('SELECT failures,until_ms FROM membership WHERE id=1').first()
-  return reply({member:ok||member,ok,token:ok?token:undefined,failures:a.failures,remaining:Math.max(0,Math.ceil((a.until_ms-now)/1000))})
+  return reply({member:ok||member,memberName,ok,token:ok?token:undefined,failures:a.failures,remaining:Math.max(0,Math.ceil((a.until_ms-now)/1000))})
  }
  const custom=b.mode==='custom',cfg=custom?b.custom:{key:env.MEMBER_KEY,base:'https://api.894700104.xyz:8443',model:memberName}
  if(!custom&&(!member||b.mode!=='member'))return reply({error:'请重新启用会员模型。',switchable:true},403)
@@ -106,7 +106,7 @@ async function processRequest(op,b,memberToken,env,respond){
   if(String(v.number)!==b.check)return reply({error:'模型未能识别测试图，原设置已保留。'},422)
   return reply({ok:true})
  }
- if(!['grade','recapture','correct','review','practice','worksheet','chat'].includes(op))return reply({error:'操作无效'},404)
+ if(!['read','mark','grade','recapture','correct','review','practice','worksheet','chat'].includes(op))return reply({error:'操作无效'},404)
  if(b.image&&(!/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(b.image)||b.image.length>8400000))return reply({error:'无效图片'},400)
  const data=await teach(op,b,(...args)=>inferRemote(cfg,...args))
  return reply({...data,model:cfg.model,mode:b.mode})
