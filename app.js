@@ -1,3 +1,5 @@
+import {latestDraft,storeDraft,removeDraft} from './drafts.js?v=1.3'
+import {gradeOnline} from './grading.js?v=1.3'
 import icons from './icons.js'
 const $=id=>document.getElementById(id)
 const grades='一二三四五六'.split('').map(n=>n+'年级'), names=['数学','语文','英语']
@@ -19,8 +21,9 @@ const line=(go,title,sub,ico,ss='')=>btn(go,'<span class="tile '+ss+'">'+icon(ic
 const page=(title,back,body)=>head(title,back)+'<div class="inner">'+body+'</div>'
 const field=(id,label,defaultValue='',placeholder='',type='text')=>'<label><span class="label">'+label+'</span><input class="field" autocomplete="off" autocapitalize="off" spellcheck="false" type="'+type+'" id="'+id+'" value="'+safe(defaultValue)+'" placeholder="'+safe(placeholder)+'"></label>'
 const area=(id,label,v='',placeholder='',n=3)=>'<label><span class="label">'+label+'</span><textarea class="field" id="'+id+'" rows="'+n+'" placeholder="'+safe(placeholder)+'">'+safe(v)+'</textarea></label>'
-let g=2,subject=0,view='home',docs=[],config={},db,pics=[],p=0,doc,qi=0,origin='result',filter=-1,showMarks=true,zoom=false,modeTab='member',lock=0,toastTimer,lockTimer,refs=[],practice,practiceBack='detail',resultsBack='history',busy=false,unsaved=false
+let g=2,subject=0,view='home',docs=[],config={},db,pics=[],p=0,doc,qi=0,origin='result',filter=-1,showMarks=true,zoom=false,modeTab='member',lock=0,toastTimer,lockTimer,refs=[],practice,practiceBack='detail',resultsBack='history',busy=false,job=null,draft=null,clockTimer,lastIssue=null,reviewPath=null
 let pinnedGrade=-1,pinnedSubject=-1,bookView='all',selectedPaper,confirmReview,oldView,docStoreWarning=''
+const version='1.3'
 const today=ts=>new Date(ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const caption=d=>grades[d.grade-1]+' · '+d.subject
 const rows=d=>d.pages.flatMap(pg=>pg.items)
@@ -32,14 +35,30 @@ function hist(d){
  let [ok,bad,part,maybe]=stats(rows(d)),s=names.indexOf(d.subject)
  return line('hist:'+docs.indexOf(d),caption(d)+' · '+d.pages.length+' 页',today(d.created)+'　'+(ok+bad+part+maybe)+' 题 · '+bad+' 错'+(part?' · '+part+' 部分正确':'')+(maybe?' · '+maybe+' 待确认':''),['calculator','book-open','languages'][s],'s'+s)
 }
-function home(){return '<div class="head"><div class="brand"><span class="logo">'+icon('notebook-pen',21)+'</span>小卷批改</div>'+btn('settings',model()+icon('chevron-right',13),'chip')+'</div><div class="inner"><div class="pick"><label class="grade"><select id="sq-grade" aria-label="选择年级">'+grades.map((v,i)=>'<option value="'+i+'" '+(i===g?'selected':'')+'>'+v+'</option>').join('')+'</select>'+icon('chevron-down',15)+'</label><div class="subjs" role="group" aria-label="选择学科">'+names.map((v,i)=>btn('sub'+i,v,i===subject?'on':'','aria-pressed="'+(i===subject)+'"')).join('')+'</div></div><div class="hero"><h2>拍下试卷，逐题批改</h2><p class="quiet">不用准备答案，点开错题看讲解</p>'+scene()+'<div class="actions">'+btn('photo',icon('camera',21)+'拍照批改','mainbtn camera')+btn('album',icon('images',19)+'相册选取','altbtn')+'</div></div>'+(docs.length?'<div class="section"><h3>最近批改</h3>'+btn('history','查看全部'+icon('chevron-right',14),'textbtn')+'</div>'+hist(docs[0]):'<div class="section"><h3>拍卷小提示</h3></div>'+line('tips','一张照片也能批改',config.mode==='free'?'免费核对基础题，整卷讲解可启用在线模型':'拍全题目和作答，双页可分开识别','scan-text'))+'<div class="footnote">'+icon('smartphone',14)+'历史记录仅保存在本机浏览器</div></div>'}
+function picker(){
+ return '<div class="pick"><label class="grade"><select id="sq-grade" aria-label="选择年级">'+grades.map((v,i)=>'<option value="'+i+'" '+(i===g?'selected':'')+'>'+v+'</option>').join('')+'</select>'+icon('chevron-down',15)+'</label><div class="subjs">'+names.map((s,i)=>btn('sub'+i,s,i===subject?'on':'','aria-pressed="'+(i===subject)+'"')).join('')+'</div></div>'
+}
+function draftCard(){
+ if(!draft)return ''
+ const count=draft.pages.filter(pg=>pg.items).length
+ const pending=draft.pages.find(pg=>!pg.items)?.progress
+ const ready=pending?.rows&&draft.pages.length===1?'已核对 '+pending.done.filter(Boolean).length+' / '+pending.rows.length+' 题':'已完成 '+count+' / '+draft.pages.length+' 页'
+ return '<div class="draft">'+line('resume','继续上次批改',caption(draft)+' · '+ready,'history')+btn('discard',icon('trash-2'),'trash','aria-label="删除未完成的试卷"')+'</div>'
+}
+function home(){return '<div class="head"><div class="brand"><span class="logo">'+icon('notebook-pen',21)+'</span>小卷批改</div>'+btn('settings',model()+(config.mode==='member'?' · Astra':'')+icon('chevron-right',13),'chip')+'</div><div class="inner">'+draftCard()+picker()+'<div class="hero"><h2>拍下试卷，逐题批改</h2><p class="quiet">不用准备答案，点开错题看讲解</p>'+scene()+'<div class="actions">'+btn('photo',icon('camera',21)+'拍照批改','mainbtn camera')+btn('album',icon('images',19)+'相册选取','altbtn')+'</div></div>'+(docs.length?'<div class="section"><h3>最近批改</h3>'+btn('history','查看全部'+icon('chevron-right',14),'textbtn')+'</div>'+hist(docs[0]):'<div class="section"><h3>拍卷小提示</h3></div>'+line('tips','一张照片也能批改',config.mode==='free'?'免费核对基础题，整卷讲解可启用在线模型':'拍全题目和作答，双页可分开识别','scan-text'))+'<div class="footnote">'+icon('smartphone',14)+'历史记录仅保存在本机浏览器</div></div>'}
 
 function notify(t){clearTimeout(toastTimer);$('toast').textContent=t;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3800)}
 function ask(title,text,ok='确定',cancel='取消'){
  const dlg=$('modal')
  dlg.innerHTML='<h3>'+safe(title)+'</h3><p>'+safe(text)+'</p><form method="dialog" class="actions">'+(cancel?'<button class="altbtn" value="cancel">'+safe(cancel)+'</button>':'')+'<button class="mainbtn" value="yes">'+safe(ok)+'</button></form>'
  dlg.returnValue='';dlg.showModal()
- return new Promise(resolve=>dlg.onclose=()=>resolve(dlg.returnValue==='yes'))
+ return new Promise(resolve=>{
+  dlg.onclose=()=>{
+   if(dlg.open)return // Ignore a queued close event from the preceding progress dialog.
+   dlg.onclose=null
+   resolve(dlg.returnValue==='yes')
+  }
+ })
 }
 
 const endpoints=['https://libo-luo.w7s.io','https://libo-luo.w7s.cloud'].map(host=>host+'/xiaojuan-family/api/sealed')
@@ -69,17 +88,17 @@ async function authorize(pass){
  }
 }
 function profile(){
- return {mode:vault.mode,member:!!vault.member,available:true,memberName:'gpt-6.2-sol',custom:vault.custom?{base:vault.custom.base,model:vault.custom.model}:null,free:'轻量批改 · 本机',freeReady:true,failures:vault.failures||0,remaining:Math.max(0,Math.ceil(((vault.until||0)-Date.now())/1000))}
+ return {mode:vault.mode,member:!!vault.member,available:true,memberName:'gpt-6.3-astra',custom:vault.custom?{base:vault.custom.base,model:vault.custom.model}:null,free:'轻量批改 · 本机',freeReady:true,failures:vault.failures||0,remaining:Math.max(0,Math.ceil(((vault.until||0)-Date.now())/1000))}
 }
 
-async function withTimeout(url,options,ms){
+async function withTimeout(url,options,ms,consume=res=>res){
  const controller=typeof AbortController==='function'?new AbortController():null
  let timer
  try{
   const deadline=new Promise((_,reject)=>{
    timer=setTimeout(()=>{reject(Object.assign(Error('连接超时'),{name:'TimeoutError'}));controller?.abort()},ms)
   })
-  const request=fetch(url,controller?{...options,signal:controller.signal}:options)
+  const request=fetch(url,controller?{...options,signal:controller.signal}:options).then(consume)
   return await Promise.race([request,deadline])
  }finally{clearTimeout(timer)}
 }
@@ -87,14 +106,13 @@ async function cloud(op,data){
  const {envelope}=await import('./sealed.js?v=1.2')
  const {body,read}=await envelope(family,vault.member||'',op,data)
  const check=op==='state',verify=op==='member'
- const timeout=check?9000:verify?18000:235000
- const send=async index=>{
-  const response=await withTimeout(endpoints[index],{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/octet-stream'},body},timeout)
+ const timeout=check?9000:verify?18000:['read','mark'].includes(op)?135000:235000
+ const send=index=>withTimeout(endpoints[index],{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/octet-stream'},body},timeout,async response=>{
   if(!response.ok)throw Error('HTTP '+response.status)
   const {status,value}=await read(await response.arrayBuffer())
   if(!Number.isInteger(status)||!value||typeof value!=='object')throw Error('invalid')
   return {status,value,index}
- }
+ })
  // Both hosts share a database. Reuse the original packet on a network failure.
  // Only read-only connectivity checks run in parallel.
  let result
@@ -152,6 +170,7 @@ async function connectionCheck(code=''){
   render()
   if(response.ok)notify('会员模型已设为默认')
  }catch(e){
+  recordIssue(sent?'member':'state',e)
   if(samePage())netMessage(e.message+(sent?'':' 本次未提交会员码，不计入错误次数。'))
  }finally{
   checking=false
@@ -167,11 +186,11 @@ function refreshLock(){
 async function free(op,body){
  const box=$('modal').querySelector('p')
  if(box)box.textContent=op==='grade'||op==='recapture'?'首次识别自动加载约 13 MB，试卷留在本机。':'正在检查本题…'
- const lite=await import('./lite.js')
- return lite.run(op,body)
+ const lite=await import('./lite.js?v=1.3')
+ return lite.run(op,body,progress)
 }
 async function direct(op,data,custom){
- const {teach,system,readJSON}=await import('./learn.js')
+ const {teach,system,readJSON}=await import('./learn.js?v=1.3')
  let target
  try{target=new URL(custom.base)}catch{throw Error('请输入完整的 HTTPS 接口地址。')}
  if(target.protocol!=='https:'||target.username||target.password||target.hash||target.search)throw Error('请使用不带密钥和参数的 HTTPS 地址。')
@@ -180,9 +199,10 @@ async function direct(op,data,custom){
  if(!target.pathname.endsWith('/chat/completions'))target.pathname+='/chat/completions'
  const run=async(prompt,image,max_tokens)=>{
   const content=image?[{type:'image_url',image_url:{url:image}},{type:'text',text:prompt}]:prompt
-  const response=await withTimeout(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+custom.key},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify({model:custom.model,messages:[{role:'system',content:system},{role:'user',content}],max_tokens,stream:false})},170000)
-  if(!response.ok)throw Error(({401:'密钥无效。',402:'模型账户余额不足。',429:'模型限流或额度不足。'})[response.status]||'模型调用未成功，请检查接口。')
-  return (await response.json()).choices?.[0]?.message?.content
+  return withTimeout(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+custom.key},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify({model:custom.model,messages:[{role:'system',content:system},{role:'user',content}],max_tokens,stream:false})},170000,async response=>{
+   if(!response.ok)throw Error(({401:'密钥无效。',402:'模型账户余额不足。',429:'模型限流或额度不足。'})[response.status]||'模型调用未成功，请检查接口。')
+   return (await response.json()).choices?.[0]?.message?.content
+  })
  }
  if(op==='setup'){
   const value=readJSON(await run('读取图片中的数字，返回 JSON，字段 number 为读到的数字。',data.probe,300))
@@ -228,20 +248,35 @@ async function api(op,data={}){
 }
 
 
-function waitFor(title){
- busy=true;$('modal').innerHTML='<div class="waiting"><div class="spinner"></div><h3>'+safe(title)+'</h3><p class="quiet">请保持页面打开，整页试卷需要一些时间。</p></div>';$('modal').showModal()
+function progress(t){
+ const el=$('step')
+ if(el)el.textContent=t
 }
-function idle(){busy=false;$('modal').close()}
+function waitFor(title){
+ busy=true;$('modal').innerHTML='<div class="waiting"><div class="spinner"></div><h3>'+safe(title)+'</h3><p class="quiet" id="step" role="status">请保持页面打开</p><span class="timer" id="elapsed">已用 0 秒</span></div>';$('modal').showModal()
+ const started=Date.now();clearInterval(clockTimer)
+ clockTimer=setInterval(()=>{if($('elapsed'))$('elapsed').textContent='已用 '+Math.floor((Date.now()-started)/1000)+' 秒'},1000)
+}
+function idle(){clearInterval(clockTimer);busy=false;$('modal').close()}
 $('modal').addEventListener('cancel',e=>{if(busy)e.preventDefault()})
-async function request(op,data,title,context=doc){
+const routeId=()=>sha(config.mode==='custom'?config.custom.base:config.mode)
+async function request(op,data,title,context=doc,pg=null){
 
  const payload={grade:context.grade,subject:context.subject,...data,mode:config.mode}
  waitFor(title)
- try{return await api(op,payload)}
+ try{
+  if(op==='grade'&&config.mode!=='free'){
+   const currentPage=pg||{image:data.image}
+   const info={...context,mode:config.mode,model:detailModel(),route:await routeId()}
+   return await gradeOnline(currentPage,info,(action,part)=>api(action,{...info,...part}),progress,pg?checkpoint:async()=>{})
+  }
+  return await api(op,payload)
+ }
  catch(e){
+  recordIssue(op,e)
   if(!e.switchable||op==='chat'||op==='review')throw e
   idle()
-  if(!await ask(model()+'调用失败',e.message+' 是否仅这次使用免费轻量版？只核对基础题，默认模型将保留。','用免费模型','暂不切换'))return null
+  if(!await ask(model()+'调用失败',e.message+(pg?.progress?.rows?' 已保留识别结果，稍后可继续。':'')+' 也可以仅本次改用免费版核对基础题，默认模型不变。','用免费版',pg?'稍后继续':'取消'))return null
 
   waitFor('正在使用免费模型')
   return await api(op,{...payload,mode:'free'})
@@ -253,18 +288,40 @@ async function localDb(){
   req.onupgradeneeded=()=>req.result.createObjectStore('papers',{keyPath:'id'})
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)
  })
- const papers=await transact('getAll')
+ // Read one paper at a time. Keep the original photos in IndexedDB until opened.
+ const papers=await new Promise((resolve,reject)=>{
+  const list=[],req=db.transaction('papers').objectStore('papers').openCursor()
+  req.onerror=()=>reject(req.error)
+  req.onsuccess=()=>{
+   const cursor=req.result
+   if(!cursor)return resolve(list)
+   const d=cursor.value
+   for(const pg of d.pages){delete pg.image;for(const item of pg.items)delete item.retake}
+   list.push(d);cursor.continue()
+  }
+ })
  docs=papers.sort((a,b)=>b.created-a.created)
+}
+async function loadPaper(d){
+ if(d.pages[0]?.image)return d
+ const stored=await transact('get',d.id)
+ if(!stored)throw Error('这份记录已在其他页面删除，请刷新后重试。')
+ Object.assign(d,stored)
+ return d
 }
 function transact(method,data){
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction('papers',method==='getAll'?'readonly':'readwrite'),table=tx.objectStore('papers')
-  const r=method==='getAll'?table.getAll():table[method](data)
+  const tx=db.transaction('papers',method==='get'?'readonly':'readwrite'),table=tx.objectStore('papers')
+  const r=table[method](data)
   tx.oncomplete=()=>resolve(r.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('存储失败'))
  })
 }
 async function save(){
- try{await transact('put',doc);delete doc.unsaved}catch{doc.unsaved=true;notify('本机存储空间不足或不可用，请先截图保存。')}
+ try{
+  if(!doc.pages.every(pg=>pg.image))throw Error('缺少原卷')
+  const stored={...doc};delete stored.unsaved
+  await transact('put',stored);delete doc.unsaved
+ }catch{doc.unsaved=true;notify('本机存储空间不足或不可用，请先截图保存。')}
 }
 async function decode(url){const im=new Image();im.src=url;try{await im.decode()}catch{throw Error('无法打开照片，请使用 JPG、PNG 或手机截图。')}return im}
 function canvas(w,h){
@@ -292,30 +349,82 @@ async function rotate(dir){
 function pager(n){
  return n<=1?'':'<div class="tabs">'+Array.from({length:n},(_,i)=>btn('pg:'+i,'第 '+(i+1)+' 页',i===p?'on':'')).join('')+'</div>'
 }
+async function refreshDraft(){
+ try{
+  draft=await latestDraft()
+  if(draft&&docs.some(d=>d.id===draft.id&&!d.unsaved)){
+   await removeDraft(draft.id)
+   draft=await latestDraft()
+  }
+ }catch{draft=null}
+}
+let draftSaved=false
+async function checkpoint(){
+ if(!job)return
+ job.grade=g+1;job.subject=names[subject];job.pages=pics
+ try{
+  await storeDraft(job)
+  draft=job;draftSaved=true
+ }catch{draftSaved=false}
+}
+async function selectClass(nextGrade,nextSubject){
+ if(nextGrade===g&&nextSubject===subject)return
+ if(pics.some(pg=>pg.items||pg.progress?.rows)){
+  if(!await ask('更改年级或学科？','原照片保留，已经批过的部分需要按新选择重新批改。','更改'))return render()
+  pics=pics.map(pg=>({image:pg.image}))
+ }
+ g=nextGrade;subject=nextSubject;pref()
+ await checkpoint();render()
+}
 function preview(){
- return page('确认试卷','home','<div class="row"><h3>'+grades[g]+' · '+names[subject]+'</h3>'+small('more','添加照片','plus')+'</div>'+pager(pics.length)+
- '<img class="preview" alt="第 '+(p+1)+' 页预览" src="'+pics[p].image+'"><div class="row">'+small('left','左转','rotate-ccw')+small('right','右转','rotate-cw')+small('split','双页拆分','columns-2')+small('remove','移除','trash-2')+'</div>'+
- '<p class="quiet">请把文字转正。左右两页拍在一起时，点“双页拆分”可分别识别。</p>'+main('grade','开始批改 · '+pics.length+' 页','scan-line')+small('chooseModel','当前使用'+model()+'，点此更换','settings')+
- note(safe(detailModel())+' · '+(config.mode==='free'&&config.free.endsWith('本机')?'适合基础口算和部分词汇、古诗填空。首次自动加载约 13 MB。手写整卷建议用在线模型。':'照片将发送至所选模型服务，请先遮住姓名等个人信息。')+' 批改记录保存在本机浏览器。'))
+ const currentPage=pics[p],finished=pics.filter(pg=>pg.items).length
+ const progress=currentPage.progress
+ const summary=currentPage.items?'本页已完成，继续时将跳过':progress?.rows?'本页已核对 '+progress.done.filter(Boolean).length+' / '+progress.rows.length+' 题':'请确认文字朝上、题目完整'
+ const partial=finished||pics.some(pg=>pg.progress?.rows)
+ return page('确认试卷','home',picker()+pager(pics.length)+
+ '<div class="row"><span class="quiet">'+summary+'</span>'+small('more','添加照片','plus')+'</div>'+
+ '<img class="preview" alt="第 '+(p+1)+' 页预览" src="'+currentPage.image+'"><div class="row tools">'+small('left','左转','rotate-ccw')+small('right','右转','rotate-cw')+small('split','双页拆分','columns-2')+small('remove','移除','trash-2')+'</div>'+
+ (pics.length===1?'<p class="quiet">单页可直接批改。左右两页拍在一起时，可以拆开识别。</p>':'')+
+ (job?note(draftSaved?'进度已保存在本机。可以稍后继续。':'进度暂时无法保存，请保持页面打开。'):'')+
+ main('grade',finished===pics.length?'查看批改结果':(partial?'继续批改 · 剩余 ':'开始批改 · ')+(pics.length-finished)+' 页','scan-line')+
+ small('chooseModel','当前使用'+model()+'，点此更换','settings')+
+ '<p class="quiet">'+(config.mode==='free'?'本机核对基础算式、部分词汇和古诗。首次自动加载约 13 MB。':'照片会发送至所选模型，请先遮住姓名和学校。调用可能按量计费。')+(job?'':'开始批改后，进度和记录会保存在本机。')+'</p>')
 }
 async function grade(){
+ if(!job)job={id:Date.now()+'-'+uid(),pages:pics}
  const context={grade:g+1,subject:names[subject]}
- for(let i=0;i<pics.length;i++){
-  if(pics[i].items)continue
-  p=i;render()
-  const res=await request('grade',{image:pics[i].image},'正在批改第 '+(i+1)+' / '+pics.length+' 页',context)
-  if(!res)return
-  Object.assign(pics[i],res)
+ busy=true
+ await checkpoint()
+ try{
+  for(let i=0;i<pics.length;i++){
+   const pg=pics[i]
+   if(pg.items)continue
+   p=i;render()
+   if(pg.progress?.rows&&(pg.progress.mode!==config.mode||pg.progress.model!==detailModel()||pg.progress.route!==await routeId())){
+    if(!await ask('更换模型继续？','本页已识别部分题目。切换后会用新模型重新批改本页，已完成的其他页保留。','继续'))return
+    delete pg.progress
+   }
+   const res=await request('grade',{image:pg.image},'正在批改第 '+(i+1)+' / '+pics.length+' 页',context,pg)
+   if(!res)return
+   busy=true
+   Object.assign(pg,res);delete pg.progress
+   await checkpoint()
+  }
+  doc={...context,id:job.id,created:Date.now(),pages:pics}
+  docs.unshift(doc);pics=[];await save()
+  if(!doc.unsaved)await removeDraft(job.id).catch(()=>{})
+  job=null;await refreshDraft();openDoc(doc,'home')
+ }finally{
+  busy=false
+  if(view==='preview')render()
  }
- doc={...context,id:uid(),created:Date.now(),pages:pics}
- docs.unshift(doc);pics=[];await save();openDoc(doc,'home')
 }
 function uid(){return [...crypto.getRandomValues(new Uint32Array(4))].join('-')}
-function openDoc(d,where){doc=d;p=0;filter=-1;showMarks=true;zoom=false;resultsBack=where;go('result')}
+function openDoc(d,where){reviewPath=null;doc=d;p=0;filter=-1;showMarks=true;zoom=false;resultsBack=where;go('result')}
 function marks(items){
  const occupied=[]
  return items.map((r,i)=>{
-  if(!r.box)return ''
+  if(!r.box||filter>=0&&r.status!==filter)return ''
   const [l,t,right,b]=r.box
   let x=Math.min(955,Math.max(45,right+55)),y=Math.min(966,Math.max(34,(t+b)/2))
   while(occupied.some(([a,z])=>Math.abs(a-x)<68&&Math.abs(z-y)<49)&&x>100)x-=70
@@ -324,18 +433,56 @@ function marks(items){
  }).join('')
 }
 function qline(r,action,meta=''){
- return btn(action,'<strong class="c'+r.status+'">'+symbols[r.status]+'</strong><span class="mid"><b>'+safe(r.no)+'　'+safe(r.q.slice(0,66))+(r.q.length>66?'…':'')+'</b><small>'+meta+'<span class="c'+r.status+'">'+labels[r.status]+'</span> · '+safe(r.skill)+(r.mastered?' · 已掌握':'')+'</small></span>'+icon('chevron-right',15),'line qline')
+ return btn(action,'<strong class="c'+r.status+'">'+symbols[r.status]+'</strong><span class="mid"><b>'+safe(r.no)+'　'+safe(r.q.slice(0,66))+(r.q.length>66?'…':'')+'</b><small>'+meta+'<span class="c'+r.status+'">'+labels[r.status]+'</span> · '+safe(r.skill)+(r.mastered?' · 已掌握':'')+'</small>'+(wrong(r)&&r.answer?'<span class="answerHint">参考答案　'+safe(r.answer.slice(0,55))+(r.answer.length>55?'…':'')+'</span>':'')+'</span>'+icon('chevron-right',15),'line qline')
+}
+function locations(filterBy){
+ const path=[]
+ doc.pages.forEach((pg,j)=>pg.items.forEach((r,i)=>{
+  if(filterBy(r))path.push({j,i})
+ }))
+ return path
+}
+function quickReview(){
+ const all=rows(doc),n=all.filter(wrong).length,t=all.filter(r=>r.status===3).length
+ if(!n&&!t)return ''
+ return '<div class="actions shortcuts">'+(n?btn('path:mistakes',(all.some(r=>r.status===2)?'错题和部分正确 · ':'回看错题 · ')+n+icon('chevron-right',16),'reviewBad'):'')+
+ (t?btn('path:pending','待确认 · '+t+icon('chevron-right',16),'reviewMaybe'):'')+'</div>'
+}
+function startPath(type){
+ const path=locations(type==='pending'?r=>r.status===3:wrong)
+ if(!path.length)return
+ reviewPath={type,path,at:0}
+ origin='result';filter=-1
+ showStep(0)
+}
+function showStep(at){
+ reviewPath.at=at
+ const ref=reviewPath.path[at]
+ p=ref.j;qi=ref.i;go('detail')
+}
+function nextNav(){
+ if(reviewPath){
+  const {at,path,type}=reviewPath
+  return '<div class="row pathNav">'+(at?small('step:'+(at-1),'上一题','chevron-left'):'<span></span>')+
+   '<b>'+(type==='pending'?'待确认':'错题回看')+' '+(at+1)+' / '+path.length+'</b>'+
+   (at+1<path.length?btn('step:'+(at+1),'下一题'+icon('chevron-right',16),'textbtn'):small('result','完成回看'))+'</div>'
+ }
+ const indices=doc.pages[p].items.map((r,i)=>filter<0||r.status===filter?i:-1).filter(i=>i>=0)
+ const next=indices.find(i=>i>qi),prev=indices.filter(i=>i<qi).pop()
+ return '<div class="row">'+(prev!=null?small('q:'+prev,'上一题','chevron-left'):'<span></span>')+(next!=null?btn('q:'+next,'下一题'+icon('chevron-right',16),'textbtn'):'')+'</div>'
 }
 function result(){
- const pg=doc.pages[p],arr=pg.items
- return page('批改结果',resultsBack,'<div class="row"><h3>'+caption(doc)+'</h3><span class="quiet">'+today(doc.created)+'</span></div>'+pager(doc.pages.length)+info(arr)+
- (pg.mode==='free'?note('轻量版只列出识别到的基础题，可能漏题。复杂题和整页手写题请用在线模型。')+small('regrade','使用在线模型重批本页','refresh-cw'):'')+
+ const pg=doc.pages[p],arr=pg.items,all=rows(doc)
+ const list=arr.map((r,i)=>filter<0||r.status===filter?qline(r,'q:'+i):'').join('')
+ return page('批改结果',resultsBack,'<div class="row"><h3>'+caption(doc)+'</h3><span class="quiet">共 '+doc.pages.length+' 页 · 识别 '+all.length+' 题</span></div>'+info(all)+quickReview()+pager(doc.pages.length)+
  '<div class="row"><h3>原卷批注</h3><div class="flex">'+small('marks',showMarks?'看原图':'看批注')+small('zoom',zoom?'缩小':'放大','zoom-in')+'</div></div>'+
  '<div class="scroll"><div class="annotated '+(zoom?'big':'')+'"><img alt="原试卷" src="'+pg.image+'">'+(showMarks?marks(arr):'')+'</div></div>'+
- '<p class="quiet">点标记或题目看讲解。'+(arr.some(x=>!x.box)?'未定位的题目只在下方列出。':'')+'本页由 '+safe(pg.model)+' 批改，请对照原卷核实。</p>'+
- '<div class="tabs">'+['全部',...labels].map((s,j)=>btn('filter:'+ (j-1),s,filter===j-1?'on':'')).join('')+'</div>'+
- (arr.map((r,i)=>filter<0||r.status===filter?qline(r,'q:'+i):'').join('')||note('暂无这类题目。'))+
- '<div class="row">'+small('add','补录漏题','plus')+small('delete','删除整份记录','trash-2')+'</div>')
+ '<p class="quiet">点标记或题目看讲解。'+(arr.some(x=>!x.box)?'未定位的题在下方列出。':'')+'本页由 '+safe(pg.model)+' 批改。</p>'+
+ (pg.mode==='free'?'<div class="hintRow"><span>轻量版可能漏题</span>'+small('regrade','在线重批本页','refresh-cw')+'</div>':'')+
+ '<div class="row"><h3>本页 '+arr.length+' 题</h3>'+small('add','补录漏题','plus')+'</div>'+
+ '<div class="tabs filters">'+['全部',...labels].map((s,j)=>btn('filter:'+ (j-1),s,filter===j-1?'on':'','aria-pressed="'+(filter===j-1)+'"')).join('')+'</div>'+
+ (list||note('本页暂无这类题目。'))+
+ '<div class="row">'+small('home','再批一份','camera')+small('delete','删除整份记录','trash-2')+'</div>')
 }
 function explanation(r){
  return panel('<div class="row"><b class="c'+r.status+'">'+symbols[r.status]+' '+labels[r.status]+'</b><span class="smalltag">'+safe(r.skill)+'</span></div><h3>'+safe(r.no)+'　'+safe(r.q)+'</h3><div><span class="label">孩子的作答</span><p>'+safe(r.student||'未识别')+'</p></div>'+
@@ -348,7 +495,7 @@ function detail(){
  (r.status===3?note('请先确认题目和作答。待确认题不会计入错题和薄弱点。'):'<div class="actions">'+btn('chat',icon('messages-square')+'AI 追问讲解','mainbtn')+btn('practice',icon('sparkles')+'举一反三','altbtn')+'</div>')+
  (wrong(r)?small('master',r.mastered?'恢复为待练习':'标为已掌握','circle-check'):'')+
  (r.updatedBy?'<span class="quiet">上次复核或修正使用 '+safe(r.updatedBy)+'</span>':'')+
- '<div class="row">'+(qi?small('q:'+(qi-1),'上一题','chevron-left'):'<span></span>')+(qi<doc.pages[p].items.length-1?small('q:'+(qi+1),'下一题','chevron-right'):'')+'</div>')
+ nextNav())
 }
 function edit(add=false){
  const r=add?{}:current()
@@ -357,13 +504,14 @@ function edit(add=false){
 async function single(op,image){
  const add=view==='add',r=add?{}:current(),args={q:r.q,student:r.student,no:r.no,unclear:r.unclear}
  if(op==='correct')Object.assign(args,{q:$('stem').value.trim(),student:$('student').value.trim(),no:$('num').value.trim()||'补录',unclear:false})
+ if(op==='review'&&(r.unclear||!r.student)&&!r.retake&&!r.box)return notify('这道题没有可复核的局部照片，请先修正识别或局部重拍。')
  if(op==='review')image=r.retake||(r.box?await crop(doc.pages[p].image,r.box,25):null)
  if(image)args.image=image
  const data=await request(op,args,op==='review'?'正在独立复核':'正在核对本题')
  if(!data)return
  const next={...data.items[0],box:r.box||null,no:args.no,retake:op==='recapture'?image:r.retake,updatedBy:data.model}
  if(op==='review'||op==='recapture'){confirmReview=next;return go('compare')}
- if(add){qi=doc.pages[p].items.push(next)-1;origin='result'}else doc.pages[p].items[qi]=next
+ if(add){reviewPath=null;qi=doc.pages[p].items.push(next)-1;origin='result'}else doc.pages[p].items[qi]=next
  await save();go('detail')
 }
 
@@ -416,7 +564,7 @@ function weakness(){
 async function makePractice(index){
  const sheet=index!=null,sources=sheet?groups[index].sources.slice():[{d:doc,r:current()}]
  if(sheet)sources.sort((a,b)=>groups[index].bySkill.get(b.r.skill).bad-groups[index].bySkill.get(a.r.skill).bad)
- const d=sources[0].d,n=sheet?Number($('count'+index).value):3
+ const d=await loadPaper(sources[0].d),n=sheet?Number($('count'+index).value):3
  const res=await request(sheet?'worksheet':'practice',{questions:sources.slice(0,18).map(o=>contextOf(o.r)),count:n},'正在生成 '+n+' 道练习题',d)
  if(!res)return
  doc=d;practiceBack=view;practice={...res,created:Date.now(),title:sheet?'个性化练习卷':'举一反三',expected:n}
@@ -433,18 +581,44 @@ function saved(){
  selectedPaper=docs.flatMap(d=>(d.exercises||[]).map(v=>({d,v}))).sort((a,b)=>b.v.created-a.v.created)
  return page('练习记录','book',selectedPaper.map(({v,d},i)=>line('saved:'+i,caption(d)+' · '+v.title,today(v.created)+' · '+v.items.length+' 题','clipboard-list')).join('')||note('还没有生成练习。'))
 }
+function recordIssue(action,e){
+ const at={member:'会员验证',state:'检查连接',grade:'试卷批改',chat:'追问讲解',review:'单题复核',recapture:'局部重拍',correct:'检查作答',practice:'举一反三',worksheet:'练习卷',setup:'模型配置'}[action]||'页面操作'
+ const message=String(e.message||'')
+ const kind=[[/超时|Timeout/,'请求超时'],[/余额|额度|限流|频繁/,'模型额度或请求频率'],[/网络|连接|离线|fetch/i,'网络连接'],[/识字组件/,'识字组件加载'],[/密钥|认证|会员码/,'身份验证'],[/模型输出|返回|缺少判卷/,'模型返回不完整'],[/试题|识别|照片/,'题目识别']].find(([test])=>test.test(message))
+ lastIssue={at,kind:kind?.[1]||'未完成',time:new Date().toLocaleString('zh-CN')}
+ try{sessionStorage.setItem('xj-issue',JSON.stringify(lastIssue))}catch{}
+}
+function feedback(){
+ const summary=['小卷批改 v'+version,'当前模式　'+model(),'网络状态　'+(navigator.onLine===false?'离线':'在线'),'本机记录　'+(db?'可读取':'不可用')].join('\n')
+ const event=lastIssue?'\n最近异常　'+lastIssue.at+' · '+lastIssue.kind+'\n发生时间　'+lastIssue.time:'\n本次打开还没有记录到异常。'
+ return page('问题反馈','settings',panel('<h3>遇到了什么问题？</h3><p class="quiet">误判或漏题可以直接在批改结果里修正。网络问题可先回到模型设置，点“检查连接”。</p>'+
+ area('feedback','问题描述','','例如，批改到第二页时一直在等待。请勿填写姓名、会员码或密钥。',4)+
+ '<div class="diagnostic" id="summary">'+safe(summary+event)+'</div>'+main('copy','复制反馈内容','notebook-pen')+
+ '<span class="quiet">复制后可粘贴给分享链接的人。不会自动发送，也不会附上试卷、作答、密钥或家庭链接。</span>'))
+}
+async function copyFeedback(){
+ const value=$('feedback').value.trim()
+ if(/#invite=|sk-[a-z0-9_-]{8,}|\b\d{6}\b/i.test(value))return notify('请先删掉链接、密钥或可能的会员码')
+ const text=[$('summary').innerText,value].filter(Boolean).join('\n')
+ try{await navigator.clipboard.writeText(text);notify('已复制，可粘贴到聊天中。')}
+ catch{
+  $('feedback').value=text;$('feedback').focus();$('feedback').select()
+  notify('已选中反馈内容，请长按复制。')
+ }
+}
+
 function settings(){
  const active=panel('<div class="row"><h3>当前使用</h3><span class="chip">'+model()+'</span></div><p>'+safe(detailModel())+'</p>'+
  (config.mode!=='free'?alt('use:free','切回免费模型'):'<div class="tip">'+(config.freeReady?'支持基础口算和部分语文、英语客观题。首次识别会自动加载约 13 MB。会员或自定义模型无需下载，支持主观题、追问和整卷分析。':'免费模型尚未就绪，请检查在线服务设置。')+'</div>'))
  const switcher='<div class="subjs mode">'+btn('tab:member','会员码',modeTab==='member'?'on':'')+btn('tab:custom','手动配置',modeTab==='custom'?'on':'')+'</div>'
  const checkNetwork='<div class="row"><button id="check-network" type="button" data-go="check-network" class="textbtn">'+icon('refresh-cw',16)+'检查连接</button><span class="quiet">无需输入会员码</span></div><div id="net-info" class="tip" role="status" aria-live="polite"></div>'
  const member=config.member?panel('<h3>会员模型已就绪</h3><span>模型　'+safe(config.memberName)+'</span><p class="quiet">会员密钥由服务端保管。仅在切换到会员模型后才会使用你的额度。</p>'+(config.mode!=='member'?main('use:member','设为默认模型'):'')+checkNetwork):
- panel('<h3>输入会员码</h3><p class="quiet">验证后自动启用预设模型，调用可能按量计费。</p><form id="sq-form" autocomplete="off"><input id="sq-code" aria-label="输入会员码" placeholder="请输入会员码" type="password" autocomplete="off" inputmode="numeric" class="field digits"><div class="codeMsg c1" role="status" id="lock"></div><button type="submit" id="verify" class="mainbtn full">验证并启用</button></form><span class="quiet">连续输错 3 次，暂停尝试 10 分钟。仍可手动配置模型。</span>'+checkNetwork)
+ panel('<h3>输入会员码</h3><p class="quiet">验证后自动启用 '+safe(config.memberName)+'，调用可能按量计费。</p><form id="sq-form" autocomplete="off"><input id="sq-code" aria-label="输入会员码" placeholder="请输入会员码" type="password" autocomplete="off" inputmode="numeric" class="field digits"><div class="codeMsg c1" role="status" id="lock"></div><button type="submit" id="verify" class="mainbtn full">验证并启用</button></form><span class="quiet">连续输错 3 次，暂停尝试 10 分钟。仍可手动配置模型。</span>'+checkNetwork)
  const custom=panel((config.custom?'<h3>已保存 '+safe(config.custom.model)+'</h3>'+(config.mode!=='custom'?main('use:custom','设为默认模型'):'')+small('forget','移除已存配置'):'')+
  field('base','Base URL',config.custom?.base,'https://…/v1')+field('key','API Key','','请输入密钥','password')+field('model','模型名称',config.custom?.model,'支持图片的模型')+
  '<span class="quiet">密钥加密保存在本机。仅填写你信任的兼容 Chat Completions 的 HTTPS 接口。测试仅发送随机数字图片，可能产生服务商费用。通过后自动设为默认。</span>'+main('setup','测试并设为默认','shield-check'))
- return page('模型设置',returnModel||(pics.length?'preview':'home'),(returnModel&&config.mode!=='free'?main('returnModel','回到试卷','file-check-2'):'')+active+switcher+(modeTab==='member'?member:custom)+note('模型设置在当前浏览器生效。会员或自定义调用失败时，会先询问是否仅本次使用免费模型。')+
- line('tips','使用与隐私','拍照技巧、模型和本机记录','circle-help'))
+ return page('模型设置',returnModel||(pics.length?'preview':'home'),(returnModel&&config.mode!=='free'?main('returnModel','回到试卷','file-check-2'):'')+active+switcher+(modeTab==='member'?member:custom)+note('模型设置在当前浏览器生效。在线批改失败时，可选择仅本次使用免费版。追问和二次复核需要在线模型。')+
+ line('tips','使用与隐私','拍照技巧、模型和本机记录','circle-help')+line('feedback','问题反馈','复制问题描述和诊断信息 · v'+version,'messages-square'))
 }
 function tick(){
  const label=$('lock');if(!label)return
@@ -470,12 +644,14 @@ function tips(){
 
 function render(){
  clearInterval(lockTimer)
- const pages={home,preview,result,detail,edit,add:()=>edit(true),chat,practiceView,saved,weak:weakness,book,settings,tips,
+ const pages={home,feedback,preview,result,detail,edit,add:()=>edit(true),chat,practiceView,saved,weak:weakness,book,settings,tips,
  history:()=>page('历史记录','home',(docs.map(hist).join('')||panel('<h3>还没有批改记录</h3><p>拍下第一份试卷后，就能在这里查看。</p>'+main('home','去拍照批改','camera')))+note('只显示本浏览器保存的试卷。清除网站数据后无法恢复。')),
  compare:()=>page('核对本题','detail','<h3>原来的判断</h3>'+explanation(current())+'<h3>这次的结果</h3>'+(confirmReview.retake?'<img class="preview" src="'+confirmReview.retake+'" alt="局部重拍">':'')+explanation(confirmReview)+main('adopt','采用这次结果')+alt('detail','保留原判断'))}
  $('sq-main').innerHTML=(docStoreWarning?note(docStoreWarning):'')+(doc?.unsaved?note('这份记录暂未保存，关闭前请先截图。'):'')+pages[view]()
  $('sq-nav').innerHTML=Object.entries(navs).map(([k,[label,id]])=>btn(k,icon(id,21)+label,k===view?'active':'')).join('')
  $('sq-nav').hidden=!navs[view]||!!pics.length
+ const tab=$('sq-main').querySelector('.tabs:not(.filters) .on')
+ if(tab)tab.parentElement.scrollLeft=Math.max(0,tab.offsetLeft-tab.parentElement.offsetLeft-70)
  if(view==='settings'){tick();lockTimer=setInterval(tick,1000)}
  if(['edit','detail'].includes(view)){
   const target=$('crop'),r=current()
@@ -483,21 +659,50 @@ function render(){
   else target.hidden=true
  }
 }
-function go(v){view=v;render();window.scrollTo(0,0)}
+let returnScroll=null
+function go(v){
+ if(view==='result'&&v==='detail')returnScroll={y:window.scrollY,p,id:doc.id}
+ const restore=v==='result'&&view==='detail'&&returnScroll?.p===p&&returnScroll?.id===doc.id
+ view=v;render()
+ window.scrollTo(0,restore?returnScroll.y:0)
+ if(view!=='home'&&!history.state?.inside)history.pushState({inside:true},'')
+ else if(view==='home'&&history.state?.inside)history.back()
+}
+// Use the same back action as the visible arrow. No photo or invitation goes in history.
+window.addEventListener('popstate',async()=>{
+ if(view==='home'||history.state?.inside)return
+ const action=$('sq-main').querySelector('.back')?.dataset.go
+ if(action&&!busy&&!$('modal').open)await guard(()=>act(action))
+ if(view!=='home'&&!history.state?.inside)history.pushState({inside:true},'')
+})
 function pref(){try{localStorage.setItem('xjPref',JSON.stringify([g,subject]))}catch{}}
 async function act(action){
  const [key,arg]=action.split(':'),i=Number(arg)
- if(action.startsWith('sub')&&/^sub[0-2]$/.test(action)){subject=Number(action[3]);pref();return render()}
+ if(checking&&key!=='check-network')return notify('正在检查会员服务，请稍候。')
+ if(/^sub[0-2]$/.test(action))return selectClass(g,Number(action[3]))
  if(['photo','album','retake','localpic'].includes(key))return $(key).click()
  switch(key){
  case 'home':
   returnModel=''
+  if(job&&draftSaved){pics=[];p=0;job=null;return go('home')}
   if(pics.length&&!await ask('退出本次批改？','尚未保存的照片会从本次任务中移除。','退出'))return
-  pics=[];p=0;return go('home')
+  pics=[];p=0;job=null;return go('home')
+ case 'feedback':return go('feedback')
+ case 'copy':return copyFeedback()
+ case 'resume':
+  job=draft;draftSaved=true;pics=job.pages;g=job.grade-1;subject=names.indexOf(job.subject)
+  p=Math.max(0,pics.findIndex(pg=>!pg.items));return go('preview')
+ case 'discard':
+  if(await ask('删除未完成的试卷？','仅移除本机这份草稿和进度，已批完的试卷不受影响。','删除')){
+   await removeDraft(draft.id);await refreshDraft();render()
+  }
+  return
+ case 'path':return startPath(arg)
+ case 'step':return showStep(i)
  case 'tips':oldView=view;return go('tips')
  case 'chooseModel':returnModel='';oldView='preview';setConfig(await api('state'));refreshLock();modeTab=config.mode==='custom'?'custom':'member';return go('settings')
  case 'returnModel':{let prev=returnModel;returnModel='';return go(prev)}
- case 'settings':returnModel='';setConfig(await api('state'));refreshLock();modeTab=config.mode==='custom'?'custom':'member';return go('settings')
+ case 'settings':if(view==='feedback'||view==='tips')return go('settings');returnModel='';setConfig(await api('state'));refreshLock();modeTab=config.mode==='custom'?'custom':'member';return go('settings')
  case 'tab':modeTab=arg;return render()
  case 'check-network':return connectionCheck()
  case 'verify':{
@@ -509,15 +714,20 @@ async function act(action){
  case 'use':setConfig(await api('switch',{mode:arg}));render();return notify('已切换到'+model())
  case 'forget':if(await ask('移除自定义模型？','将删除保存的接口和密钥，批改记录不受影响。','移除')){setConfig(await api('forget'));render()}return
  case 'more':return $('album').click()
- case 'pg':p=i;filter=-1;return render()
- case 'left':return rotate(-1)
- case 'right':return rotate(1)
- case 'split':{
+ case 'pg':p=i;filter=-1;zoom=false;return render()
+ case 'left':case 'right':case 'split':case 'remove':{
+  if((pics[p].items||pics[p].progress?.rows)&&!await ask('修改已处理的照片？','这页已有的批改进度将被清除，其他页保留。','确认'))return
+  if(key==='remove'){
+   pics.splice(p,1);p=Math.max(0,p-1)
+   if(!pics.length&&job){await removeDraft(job.id).catch(()=>{});job=null;await refreshDraft()}
+   await checkpoint()
+   return go(pics.length?'preview':'home')
+  }
+  if(key!=='split'){await rotate(key==='left'?-1:1);return checkpoint()}
   const img=pics[p].image
   const [left,right]=await Promise.all([crop(img,[0,0,500,1000]),crop(img,[500,0,1000,1000])])
-  pics.splice(p,1,{image:left},{image:right});return render()
+  pics.splice(p,1,{image:left},{image:right});await checkpoint();return render()
  }
- case 'remove':pics.splice(p,1);p=Math.max(0,p-1);return go(pics.length?'preview':'home')
  case 'grade':return grade()
  case 'regrade':{
   if(config.mode==='free'){returnModel='result';modeTab='member';refreshLock();return go('settings')}
@@ -527,17 +737,18 @@ async function act(action){
   if(response){doc={...context,id:uid(),created:Date.now(),pages:[{...response,image}]};docs.unshift(doc);await save();openDoc(doc,'history')}
   return
  }
- case 'hist':return openDoc(docs[i],view)
+ case 'hist':return openDoc(await loadPaper(docs[i]),view)
  case 'zoom':zoom=!zoom;return render()
  case 'marks':showMarks=!showMarks;return render()
  case 'filter':filter=i;return render()
  case 'delete':
   if(await ask('删除整份记录？','原卷、错题、问答和关联练习会从本机删除，无法恢复。','确认删除')){
    if(db)await transact('delete',doc.id)
+   if(draft?.id===doc.id)await removeDraft(doc.id)
    docs=docs.filter(d=>d!==doc);doc=null;go('history')
   }return
- case 'q':if(view==='result')origin='result';qi=i;return go('detail')
- case 'bookq':{const ref=refs[i];doc=ref.d;p=ref.j;qi=ref.i;origin='book';resultsBack='book';filter=-1;return go('detail')}
+ case 'q':reviewPath=null;if(view==='result')origin='result';qi=i;return go('detail')
+ case 'bookq':{reviewPath=null;const ref=refs[i];doc=await loadPaper(ref.d);p=ref.j;qi=ref.i;origin='book';resultsBack='book';filter=-1;return go('detail')}
  case 'master':current().mastered=!current().mastered;await save();return render()
  case 'bv':bookView=arg;return render()
  case 'review':case 'correct':return single(key)
@@ -546,7 +757,7 @@ async function act(action){
  case 'send':return send()
  case 'sheet':return makePractice(i)
  case 'practice':return makePractice()
- case 'saved':if(arg!=null){({d:doc,v:practice}=selectedPaper[i]);practiceBack='saved';return go('practiceView')}return go('saved')
+ case 'saved':if(arg!=null){const ref=selectedPaper[i];doc=await loadPaper(ref.d);practice=doc.exercises.find(v=>v.created===ref.v.created);practiceBack='saved';return go('practiceView')}return go('saved')
  case 'print':return window.print()
  case 'judge':{
   const v=practice.items[i],student=$('pa'+i).value.trim()
@@ -555,36 +766,56 @@ async function act(action){
   if(res){v.attempt=student;v.feedback=res.items[0];await save();render();$('pa'+i).scrollIntoView({block:'center'})}return
  }
  case 'login':await api('login',{pass:$('pass').value.trim()});return start()
- case 'preview':case 'history':case 'book':case 'result':case 'detail':case 'weak':case 'chat':case 'edit':case 'add':return go(key)
+ case 'result':reviewPath=null;return go('result')
+ case 'preview':case 'history':case 'book':case 'detail':case 'weak':case 'chat':case 'edit':case 'add':return go(key)
  }
 }
 async function guard(fn){
  if(busy||$('modal').open)return
- try{await fn()}catch(e){if(e.login)return loginPage(e);if(e.needsModel){if(await ask('需要在线模型',e.message,'去设置','返回')){returnModel=view;modeTab='member';refreshLock();go('settings')}return}await ask('操作未完成',e.message||'请稍后重试','知道了','')}
+ try{await fn()}catch(e){if(e.login)return loginPage(e);if(e.needsModel){if(await ask('需要在线模型',e.message,'去设置','返回')){returnModel=view;modeTab='member';refreshLock();go('settings')}return}
+ if(view==='preview'&&/识字组件/.test(e.message)){
+  if(await ask('识字组件未能加载','请检查网络后重试。也可以在设置中切换到在线模型。','重试','返回试卷'))return guard(()=>grade())
+  return
+ }
+ if(view==='settings')recordIssue('setup',e)
+ await ask('操作未完成',e.message||'请稍后重试','知道了','')}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)guard(()=>act(b.dataset.go))})
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='sq-form')guard(()=>act('verify'))})
+document.addEventListener('submit',e=>{
+ if(e.target.id==='sq-form'){
+  e.preventDefault()
+  guard(()=>act('verify'))
+ }
+})
 document.addEventListener('input',e=>{
  const id=e.target.id
  if(/^pa\d+$/.test(id)){const v=practice.items[Number(id.slice(2))];v.attempt=e.target.value;delete v.feedback;e.target.closest('.pad').querySelector('.comment')?.remove()}
 })
 document.addEventListener('change',e=>guard(async()=>{
  const el=e.target,i=Number(el.value)
- if(el.id==='sq-grade'){g=i;pref();return}
+ if(el.id==='sq-grade')return selectClass(i,subject)
  if(el.id==='bg'||el.id==='bs'){if(el.id==='bg')pinnedGrade=i;else pinnedSubject=i;return render()}
  if(/^pa\d+$/.test(el.id))return save()
  if(el.type!=='file'||!el.files.length)return
  const files=[...el.files];el.value=''
  if(['retake','localpic'].includes(el.id))return single('recapture',await prepare(files[0]))
  const added=[]
- for(const file of files)added.push({image:await prepare(file)})
- p=pics.length;pics.push(...added);go('preview')
+ waitFor('正在准备照片')
+ try{
+  for(const file of files){
+   try{added.push({image:await prepare(file)})}catch{}
+  }
+  if(!added.length)throw Error('无法读取照片。请改用 JPG、PNG 或手机截图。')
+  p=pics.length;pics.push(...added);await checkpoint();go('preview')
+  if(added.length!==files.length)notify('已添加 '+added.length+' 张，另有 '+(files.length-added.length)+' 张无法读取，请重新选择。')
+ }finally{idle()}
 }))
 function loginPage(e){
  $('sq-nav').hidden=true
  $('sq-main').innerHTML=page('小卷批改','',panel('<h3>家庭专属访问</h3><p class="quiet">'+safe(e.message||'请用家庭专属链接进入。')+'</p>'+field('pass','家庭专属链接','','粘贴完整的家庭专属链接','password')+main('login','进入小卷批改')))
 }
 async function start(){
+ try{lastIssue=JSON.parse(sessionStorage.getItem('xj-issue'))}catch{}
  const hash=new URLSearchParams(location.hash.slice(1)),pass=hash.get('invite')
  if(pass)history.replaceState(null,'',location.pathname)
  try{
@@ -592,6 +823,7 @@ async function start(){
   setConfig(await api('state'))
  }catch(e){return loginPage(e)}
  try{await localDb()}catch{docStoreWarning='本浏览器不支持持久存储，本次记录可能在关闭后丢失。'}
+ await refreshDraft()
  try{const a=JSON.parse(localStorage.getItem('xjPref'));if(grades[a[0]]&&names[a[1]])[g,subject]=a}catch{}
  go('home')
 }
