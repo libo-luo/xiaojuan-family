@@ -25,7 +25,7 @@ const field=(id,label,defaultValue='',placeholder='',type='text')=>'<label><span
 const area=(id,label,v='',placeholder='',n=3)=>'<label><span class="label">'+label+'</span><textarea class="field" id="'+id+'" rows="'+n+'" placeholder="'+safe(placeholder)+'">'+safe(v)+'</textarea></label>'
 let g=2,subject=-1,view='home',docs=[],config={},db,pics=[],p=0,doc,qi=0,origin='result',filter=-1,showMarks=true,zoom=false,modeTab='member',lock=0,toastTimer,lockTimer,refs=[],practice,practiceBack='detail',resultsBack='history',busy=false,job=null,draft=null,clockTimer,lastIssue=null,reviewPath=null
 let pinnedGrade=-1,pinnedSubject=-1,bookView='all',selectedPaper,confirmReview,oldView,docStoreWarning=''
-const version='1.4'
+const version='1.5'
 const today=ts=>new Date(ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const caption=d=>grades[d.grade-1]+' · '+d.subject
 const rows=d=>d.pages.flatMap(pg=>pg.items)
@@ -50,7 +50,7 @@ function draftCard(){
  const ready=pending?.done&&draft.pages.length===1?'已核对 '+pending.done.filter(Boolean).length+' / '+pending.rows.length+' 题':'已完成 '+count+' / '+draft.pages.length+' 页'
  return '<div class="draft">'+line('resume','继续上次批改',(draft.subject==='自动'?grades[draft.grade-1]:caption(draft))+' · '+ready,'history')+btn('discard',icon('trash-2'),'trash','aria-label="删除未完成的试卷"')+'</div>'
 }
-function home(){return '<div class="head"><div class="brand"><span class="logo">'+icon('notebook-pen',21)+'</span>小卷批改</div>'+btn('settings',model()+(config.mode==='member'?' · Astra':'')+icon('chevron-right',13),'chip')+'</div><div class="inner">'+draftCard()+picker()+'<div class="hero"><h2>拍下试卷，逐题批改</h2><p class="quiet">不用准备答案，点开错题看讲解</p>'+scene()+'<div class="actions">'+btn('photo',icon('camera',21)+'拍照批改','mainbtn camera')+btn('album',icon('images',19)+'相册选取','altbtn')+'</div></div>'+(docs.length?'<div class="section"><h3>最近批改</h3>'+btn('history','查看全部'+icon('chevron-right',14),'textbtn')+'</div>'+hist(docs[0]):'<div class="section"><h3>拍卷小提示</h3></div>'+line('tips','一张照片也能批改',config.mode==='free'?'免费核对基础题，整卷讲解可启用在线模型':'拍全题目和作答，双页可分开识别','scan-text'))+'<div class="footnote">'+icon('smartphone',14)+'历史记录仅保存在本机浏览器</div></div>'}
+function home(){return '<div class="head"><div class="brand"><span class="logo">'+icon('notebook-pen',21)+'</span>小卷批改</div>'+btn('settings',model()+(config.mode==='member'?' · Astra':'')+icon('chevron-right',13),'chip')+'</div><div class="inner">'+draftCard()+picker()+'<div class="hero"><h2>拍下试卷，逐题批改</h2><p class="quiet">不用准备答案，点开错题看讲解</p>'+scene()+'<div class="actions">'+btn('photo',icon('camera',21)+'拍照批改','mainbtn camera')+btn('album',icon('images',19)+'相册选取','altbtn')+'</div></div>'+(docs.length?'<div class="section"><h3>最近批改</h3>'+btn('history','查看全部'+icon('chevron-right',14),'textbtn')+'</div>'+hist(docs[0]):'<div class="section"><h3>拍卷小提示</h3></div>'+line('tips','一张照片也能批改',config.mode==='free'?'免费核对基础题，整卷讲解可启用在线模型':'拍全题目和作答，支持两栏和三栏拆分','scan-text'))+'<div class="footnote">'+icon('smartphone',14)+'历史记录仅保存在本机浏览器</div></div>'}
 
 function notify(t){clearTimeout(toastTimer);$('toast').textContent=t;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3800)}
 function ask(title,text,ok='确定',cancel='取消'){
@@ -346,6 +346,32 @@ async function crop(url,box,margin=0){
  const [c,ctx]=canvas(Math.min(1000,r+margin)*im.width/1000-x,Math.min(1000,b+margin)*im.height/1000-y)
  ctx.drawImage(im,-x,-y);return jpg(c)
 }
+let lastSplit=null
+async function splitPhoto(count){
+ if(count!==2&&count!==3)return
+ const original=pics[p]
+ busy=true
+ try{
+  const im=await decode(original.image)
+  if(im.width<count)throw Error('照片太窄，请换一张清晰的试卷照片。')
+  // Round shared edges, so an odd width never drops or duplicates a pixel.
+  const parts=[]
+  for(let i=0;i<count;i++){
+   const x=Math.round(i*im.width/count),w=Math.round((i+1)*im.width/count)-x
+   const [c,ctx]=canvas(w,im.height)
+   ctx.drawImage(im,x,0,w,im.height,0,0,w,im.height)
+   parts.push({image:jpg(c)})
+  }
+  lastSplit={original,start:p,count}
+  pics.splice(p,1,...parts)
+  await checkpoint();render()
+ }finally{busy=false}
+}
+function splitButton(count){
+ const lines=count===2?'M12 3v18':'M9 3v18M15 3v18'
+ const glyph='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="'+lines+'"/></svg>'
+ return btn('split:'+count,glyph+'分'+count+'栏','textbtn')
+}
 async function rotate(dir){
  const im=await decode(pics[p].image),[c,ctx]=canvas(im.height,im.width)
  ctx.translate(c.width/2,c.height/2);ctx.rotate(dir*Math.PI/2);ctx.drawImage(im,-im.width/2,-im.height/2)
@@ -378,6 +404,7 @@ async function selectClass(nextGrade,nextSubject){
   if(!await ask('更改年级或学科？','原照片保留，已经批过的部分需要按新选择重新批改。','更改'))return render()
   pics=pics.map(pg=>({image:pg.image}))
  }
+ if(lastSplit)lastSplit.original={image:lastSplit.original.image}
  g=nextGrade;subject=nextSubject;pref()
  await checkpoint();render()
 }
@@ -388,14 +415,15 @@ function preview(){
  const partial=finished||pics.some(pg=>pg.progress?.rows)
  return page('确认试卷','home',picker()+pager(pics.length)+
  '<div class="row"><span class="quiet">'+summary+'</span>'+small('more','添加照片','plus')+'</div>'+
- '<img class="preview" alt="第 '+(p+1)+' 页预览" src="'+currentPage.image+'"><div class="row tools">'+small('left','左转','rotate-ccw')+small('right','右转','rotate-cw')+small('split','双页拆分','columns-2')+small('remove','移除','trash-2')+'</div>'+
- (pics.length===1?'<p class="quiet">单页可直接批改。左右两页拍在一起时，可以拆开识别。</p>':'')+
+ '<img class="preview" alt="第 '+(p+1)+' 页预览" src="'+currentPage.image+'"><div class="row tools">'+small('left','左转','rotate-ccw')+small('right','右转','rotate-cw')+splitButton(2)+splitButton(3)+small('remove','移除','trash-2')+'</div>'+
+ (lastSplit?'<div class="hintRow"><span>已从左到右拆成 '+lastSplit.count+' 页</span>'+small('undoSplit','撤销拆分')+'</div>':'<p class="quiet">单页直接批改。多栏试卷请先转正，再按栏数等宽拆分。</p>')+
  (job?note(draftSaved?'进度已保存在本机。可以稍后继续。':'进度暂时无法保存，请保持页面打开。'):'')+
  main('grade',finished===pics.length?'查看批改结果':(partial?'继续批改 · 剩余 ':'开始批改 · ')+(pics.length-finished)+' 页','scan-line')+
  small('chooseModel','当前使用'+model()+'，点此更换','settings')+
  '<p class="quiet">'+(config.mode==='free'?'本机核对基础算式、部分词汇和古诗。首次自动加载约 13 MB。':'照片会发送至所选模型，请先遮住姓名和学校。调用可能按量计费。')+(job?'':'开始批改后，进度和记录会保存在本机。')+'</p>')
 }
 async function grade(){
+ lastSplit=null
  if(!job)job={id:Date.now()+'-'+uid(),pages:pics}
  const context={grade:g+1,subject:names[subject]||pics.find(pg=>names.includes(pg.subject))?.subject||'自动'}
  busy=true
@@ -676,7 +704,7 @@ async function setup(){
  try{setConfig(await api('setup',{key,base,model,check,probe:c.toDataURL()}));render();notify('已设为默认模型')}finally{idle()}
 }
 function tips(){
- return page('使用与隐私',oldView||'home',panel('<h3>一张试卷怎么拍？</h3><p>每份试卷按同一学科批改，默认根据首页识别，可在预览时手动指定。把试卷铺平，避开阴影，四个角都拍进去。先转正，再拆分左右两页。题目密集时可以分段拍，按顺序加到同一份试卷。</p><h3>发现看错的字怎么办？</h3><p>点原卷批注，选择“修正识别”或“局部重拍”。待确认题可直接看识别结果、参考答案和讲解。若题干缺少必要条件，可补拍这一题。漏掉的题可在结果页补录。AI 可能误读或判错，尤其是手写作文、图形和涂改题，请对照原卷确认。</p><h3>如何巩固？</h3><p>打开错题本，按学科看薄弱点，生成练习卷。点开单题可继续追问或举一反三。</p><h3>照片和记录在哪里？</h3><p>免费模式在本机识别和核对基础题，暂不支持的题会标记为待确认。会员和自定义模型会接收对应的照片和问题，家庭批改服务运行在 W7S，传输时加密，应用不在服务端保存卷面和问答。使用外部模型时，请先遮住姓名和学校，服务商可能按其政策保留内容。本机浏览器保存原卷、批改和练习，清理网站数据或切换访问地址会影响查看。</p><p>请保管好家庭专属链接，避免转发给他人。外部模型用量以服务商账单为准。</p>'))
+ return page('使用与隐私',oldView||'home',panel('<h3>一张试卷怎么拍？</h3><p>每份试卷按同一学科批改，默认根据首页识别，可在预览时手动指定。把试卷铺平，避开阴影，四个角都拍进去。左右排版的试卷先转正，点“分2栏”或“分3栏”，当前照片会从左到右等宽拆成对应页数。拆分后检查题目是否完整，切到文字时可点“撤销拆分”。题目密集时可以分段拍，按顺序加到同一份试卷。</p><h3>发现看错的字怎么办？</h3><p>点原卷批注，选择“修正识别”或“局部重拍”。待确认题可直接看识别结果、参考答案和讲解。若题干缺少必要条件，可补拍这一题。漏掉的题可在结果页补录。AI 可能误读或判错，尤其是手写作文、图形和涂改题，请对照原卷确认。</p><h3>如何巩固？</h3><p>打开错题本，按学科看薄弱点，生成练习卷。点开单题可继续追问或举一反三。</p><h3>照片和记录在哪里？</h3><p>免费模式在本机识别和核对基础题，暂不支持的题会标记为待确认。会员和自定义模型会接收对应的照片和问题，家庭批改服务运行在 W7S，传输时加密，应用不在服务端保存卷面和问答。使用外部模型时，请先遮住姓名和学校，服务商可能按其政策保留内容。本机浏览器保存原卷、批改和练习，清理网站数据或切换访问地址会影响查看。</p><p>请保管好家庭专属链接，避免转发给他人。外部模型用量以服务商账单为准。</p>'))
 }
 
 
@@ -699,6 +727,7 @@ function render(){
 }
 let returnScroll=null
 function go(v){
+ if(v==='home')lastSplit=null
  if(view==='result'&&v==='detail')returnScroll={y:window.scrollY,p,id:doc.id}
  const restore=v==='result'&&view==='detail'&&returnScroll?.p===p&&returnScroll?.id===doc.id
  view=v;render()
@@ -752,18 +781,23 @@ async function act(action){
  case 'forget':if(await ask('移除自定义模型？','将删除保存的接口和密钥，批改记录不受影响。','移除')){setConfig(await api('forget'));render()}return
  case 'more':return $('album').click()
  case 'pg':p=i;filter=-1;zoom=false;return render()
+ case 'undoSplit':{
+  if(!lastSplit)return
+  const {original,start,count}=lastSplit
+  pics.splice(start,count,original);p=start;lastSplit=null
+  await checkpoint();return render()
+ }
  case 'left':case 'right':case 'split':case 'remove':{
   if((pics[p].items||pics[p].progress?.rows)&&!await ask('修改已处理的照片？','这页已有的批改进度将被清除，其他页保留。','确认'))return
+  if(key==='split')return splitPhoto(i)
+  lastSplit=null
   if(key==='remove'){
    pics.splice(p,1);p=Math.max(0,p-1)
    if(!pics.length&&job){await removeDraft(job.id).catch(()=>{});job=null;await refreshDraft()}
    await checkpoint()
    return go(pics.length?'preview':'home')
   }
-  if(key!=='split'){await rotate(key==='left'?-1:1);return checkpoint()}
-  const img=pics[p].image
-  const [left,right]=await Promise.all([crop(img,[0,0,500,1000]),crop(img,[500,0,1000,1000])])
-  pics.splice(p,1,{image:left},{image:right});await checkpoint();return render()
+  await rotate(key==='left'?-1:1);return checkpoint()
  }
  case 'grade':return grade()
  case 'regrade':{
@@ -845,6 +879,7 @@ document.addEventListener('change',e=>guard(async()=>{
    try{added.push({image:await prepare(file)})}catch{}
   }
   if(!added.length)throw Error('无法读取照片。请改用 JPG、PNG 或手机截图。')
+  lastSplit=null
   if(!pics.length)subject=-1
   p=pics.length;pics.push(...added);await checkpoint();go('preview')
   if(added.length!==files.length)notify('已添加 '+added.length+' 张，另有 '+(files.length-added.length)+' 张无法读取，请重新选择。')

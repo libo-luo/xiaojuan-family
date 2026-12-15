@@ -233,8 +233,10 @@ body{margin:0}
 #sq-demo .draft{display:flex;align-items:center;background:var(--panel);border-radius:16px;padding-right:6px}
 #sq-demo .draft .line{flex:1;box-shadow:none;min-width:0}
 #sq-demo .trash{width:42px;height:44px;color:var(--sub);flex:none}
-#sq-demo .tools{gap:4px}
-#sq-demo .tools button{gap:4px;font-size:14px}
+#sq-demo .tools{gap:3px;padding:5px 3px;background:var(--panel);border-radius:14px}
+#sq-demo .tools button{flex:1;flex-direction:column;gap:4px;min-height:55px;font-size:14px;white-space:nowrap}
+#sq-demo .tools .ii{width:20px;height:20px}
+#sq-demo .tools [data-go="remove"]{color:var(--sub)}
 #sq-demo .preview{max-width:100%;max-height:min(44vh,470px)}
 #sq-demo .shortcuts button{flex:1;min-height:45px;border-radius:13px;font-size:14px;font-weight:600;padding:8px;gap:2px}
 #sq-demo .shortcuts .reviewBad{color:var(--red);background:#fcebe8}
@@ -254,8 +256,8 @@ body{margin:0}
 #sq-demo .pin:active{transform:translate(-50%,-50%) scale(.9)}
 #sq-demo .row .flex{gap:12px}
 @media(max-width:355px){
- #sq-demo .tools button,#sq-demo .shortcuts button,#sq-demo .filters button{font-size:13px;gap:1px;padding-inline:3px}
- #sq-demo .tools .ii{width:14px;height:14px}
+ #sq-demo .shortcuts button,#sq-demo .filters button{font-size:13px;gap:1px;padding-inline:3px}
+ #sq-demo .tools button{font-size:13px}
  #sq-demo .hintRow{padding:2px 6px}
 }
 @media(prefers-color-scheme:dark){
